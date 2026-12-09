@@ -2,7 +2,6 @@ package com.xujiayao.discord_mc_chat.minecraft.events;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
-import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.suggestion.Suggestion;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.Suggestions;
@@ -31,6 +30,8 @@ import com.xujiayao.discord_mc_chat.utils.SkinUtils;
 import net.minecraft.ChatFormatting;
 import net.minecraft.advancements.DisplayInfo;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.SuggestionBox;
+import net.minecraft.commands.suggestions.SuggestionContext;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.ClickEvent;
@@ -709,6 +710,10 @@ public final class MinecraftEventHandler {
 		);
 	}
 
+	private static SuggestionContext buildSuggestionContext(MinecraftServer server, int mcOp) {
+		return new ConsoleSuggestionContext(buildCommandSource(server, new DmccRconConsoleSource(server), mcOp));
+	}
+
 	// Never blocks the server thread. Polling runs on a named single-thread scheduler and each
 	// round re-schedules itself, so the wait is bounded by
 	// COMMAND_RESPONSE_POLL_INTERVAL_MILLIS * (maxAttempts + 1) and the completion future is
@@ -737,17 +742,14 @@ public final class MinecraftEventHandler {
 				TimeUnit.MILLISECONDS);
 	}
 
-	private static List<String> getSuggestionsForInput(MinecraftServer server, String input, CommandSourceStack source) throws Exception {
-		ParseResults<CommandSourceStack> parse = server.getCommands().getDispatcher().parse(input, source);
-
-		Suggestions suggestions = server.getCommands().getDispatcher()
-				.getCompletionSuggestions(parse)
+	private static List<String> getSuggestionsForInput(String input, SuggestionBox.Result parsed, SuggestionContext context) throws Exception {
+		Suggestions suggestions = parsed.computeSuggestions()
 				.get(3, TimeUnit.SECONDS);
 
 		boolean isRootToken = !input.contains(" ");
 		Set<String> allowedRoot = new LinkedHashSet<>();
-		for (CommandNode<CommandSourceStack> child : server.getCommands().getDispatcher().getRoot().getChildren()) {
-			if (!child.getName().isEmpty() && child.canUse(source)) {
+		for (CommandNode<SuggestionContext> child : parsed.parseResults().getContext().getRootNode().getChildren()) {
+			if (!child.getName().isEmpty() && child.canUse(context)) {
 				allowedRoot.add(child.getName());
 			}
 		}
@@ -779,14 +781,14 @@ public final class MinecraftEventHandler {
 		// compute directly, since submitting and then blocking would deadlock the server thread.
 		if (server.isSameThread()) {
 			try {
-				return computeSuggestions(server, rawInput, buildCommandSource(server, new DmccRconConsoleSource(server), mcOp));
+				return computeSuggestions(server, rawInput, buildSuggestionContext(server, mcOp));
 			} catch (Exception ignored) {
 				return List.of();
 			}
 		}
 
 		CompletableFuture<List<String>> future = server.submit(() ->
-				computeSuggestions(server, rawInput, buildCommandSource(server, new DmccRconConsoleSource(server), mcOp)));
+				computeSuggestions(server, rawInput, buildSuggestionContext(server, mcOp)));
 
 		try {
 			return future.get(AUTOCOMPLETE_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
@@ -804,11 +806,11 @@ public final class MinecraftEventHandler {
 		}
 	}
 
-	private static List<String> computeSuggestions(MinecraftServer server, String rawInput, CommandSourceStack source) {
+	private static List<String> computeSuggestions(MinecraftServer server, String rawInput, SuggestionContext context) {
 		try {
 			// One parse per distinct input string: the rawInput result is reused by the exact-path
 			// check and the "<input> " result by the self-candidate probe.
-			SuggestionsResult current = computeSuggestionsResult(server, rawInput, source);
+			SuggestionsResult current = computeSuggestionsResult(server, rawInput, context);
 
 			if (!rawInput.isBlank() && !isExactPath(rawInput, current)) {
 				return current.suggestions();
@@ -817,7 +819,7 @@ public final class MinecraftEventHandler {
 				return current.suggestions();
 			}
 
-			SuggestionsResult next = computeSuggestionsResult(server, rawInput + " ", source);
+			SuggestionsResult next = computeSuggestionsResult(server, rawInput + " ", context);
 
 			// Priority:
 			// 1) self (only if self is a valid candidate)
@@ -826,7 +828,7 @@ public final class MinecraftEventHandler {
 			Set<String> added = new LinkedHashSet<>();
 			List<String> result = new ArrayList<>();
 
-			if (isSelfCandidate(server, rawInput, next.suggestions(), current, source)) {
+			if (isSelfCandidate(server, rawInput, next.suggestions(), current, context)) {
 				added.add(rawInput);
 				result.add(rawInput);
 			}
@@ -849,11 +851,12 @@ public final class MinecraftEventHandler {
 		}
 	}
 
-	private static SuggestionsResult computeSuggestionsResult(MinecraftServer server, String input, CommandSourceStack source) throws Exception {
-		List<String> suggestions = getSuggestionsForInput(server, input, source);
+	private static SuggestionsResult computeSuggestionsResult(MinecraftServer server, String input, SuggestionContext context) throws Exception {
+		SuggestionBox.Result parsed = server.getCommands().suggestionBox().parse(input, context);
+		List<String> suggestions = getSuggestionsForInput(input, parsed, context);
 
 		boolean isRootToken = !input.contains(" ");
-		boolean exactPath = !isRootToken || isRootCommandToken(server, input, source);
+		boolean exactPath = !isRootToken || isRootCommandToken(input, parsed, context);
 
 		return new SuggestionsResult(suggestions, exactPath, isRootToken);
 	}
@@ -874,7 +877,7 @@ public final class MinecraftEventHandler {
 	                                       String rawInput,
 	                                       List<String> nextResult,
 	                                       SuggestionsResult current,
-	                                       CommandSourceStack source) {
+	                                       SuggestionContext context) {
 		// Fast path: already present in computed suggestions.
 		if (nextResult.contains(rawInput) || current.suggestions().contains(rawInput)) {
 			return true;
@@ -889,20 +892,16 @@ public final class MinecraftEventHandler {
 
 		try {
 			SuggestionsResult backspaced = computeSuggestionsResult(server,
-					rawInput.substring(0, rawInput.length() - 1), source);
+					rawInput.substring(0, rawInput.length() - 1), context);
 			return backspaced.suggestions().contains(rawInput);
 		} catch (Exception ignored) {
 			return false;
 		}
 	}
 
-	private static boolean isRootCommandToken(MinecraftServer server, String input, CommandSourceStack source) {
-		for (CommandNode<CommandSourceStack> child : server.getCommands().getDispatcher().getRoot().getChildren()) {
-			if (!child.getName().isEmpty() && child.canUse(source) && child.getName().equals(input)) {
-				return true;
-			}
-		}
-		return false;
+	private static boolean isRootCommandToken(String input, SuggestionBox.Result parsed, SuggestionContext context) {
+		CommandNode<SuggestionContext> node = parsed.parseResults().getContext().getRootNode().getChild(input);
+		return !input.isEmpty() && node != null && node.canUse(context);
 	}
 
 	// The visible suggestions plus the flags needed to decide whether the input addresses a

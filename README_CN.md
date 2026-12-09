@@ -7,13 +7,13 @@ Discord-MC-Chat (DMCC) 是一个 Minecraft 模组，旨在为 Discord 和 Minecr
 本次 v3 重构的核心目标是实现一个**统一的、基于"服务端-客户端 (Server-Client)"的通信架构**
 。在此架构下，所有运行模式都将复用同一套核心逻辑，以达到最大程度的代码复用、架构一致性和未来的可扩展性。
 
-项目当前**同时兼容 Fabric 与 NeoForge 26.3**：构建产出的同一份 `build/Discord-MC-Chat-3.0.0-beta.X.jar` 可直接被两种加载器加载（不再分别产出
+项目当前**同时兼容 Fabric 与 NeoForge 26.4**：构建产出的同一份 `build/Discord-MC-Chat-3.0.0-beta.X.jar` 可直接被两种加载器加载（不再分别产出
 `-fabric.jar` / `-neoforge.jar`）。整体架构设计严格遵循平台无关原则，所有核心代码中**不得含有任何启动器专属的调用**，仅通过 Mixin 进行注入。
 
 代码按加载器拆分为四个 Gradle 模块：`:core`（平台无关的核心逻辑与 Standalone 模式）、`:minecraft:common`（Mixin、事件适配与全部游戏内逻辑）、
 `:minecraft:fabric` 与 `:minecraft:neoforge`（各自的入口类与 `fabric.mod.json` / `META-INF/neoforge.mods.toml` 元数据，仅依赖 common 模块的编译产物）。
 最终产物由 `:core` 的 `shadowJar` 重定位全部依赖后，再合并三个 `minecraft` 模块的 jar 得到（`mergeJars`）。NeoForge 侧使用 ModDevGradle 构建
-（`moddev_version=2.0.148`），目标版本见 `neo_version`（当前 `26.3.0.103`）。
+（`moddev_version=2.0.148`），目标版本见 `neo_version`（当前 `26.4.0.0-beta`）。
 
 ## 2. 核心功能需求
 
