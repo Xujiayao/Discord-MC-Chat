@@ -31,6 +31,7 @@ import net.minecraft.server.players.NameAndId;
 import net.minecraft.server.players.UserWhiteList;
 import net.minecraft.server.players.UserWhiteListEntry;
 import net.minecraft.util.TimeUtil;
+import net.minecraft.world.level.storage.LevelResource;
 import okhttp3.CacheControl;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -41,18 +42,24 @@ import org.apache.commons.lang3.exception.ExceptionUtils;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.Reader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
+import java.util.Set;
 import java.util.Timer;
 import java.util.TimerTask;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static com.xujiayao.discord_mc_chat.Main.CHANNEL;
 import static com.xujiayao.discord_mc_chat.Main.CHANNEL_MONITOR_TIMER;
@@ -553,6 +560,56 @@ public class Utils {
 		}, CONFIG.generic.msptCheckInterval, CONFIG.generic.msptCheckInterval);
 	}
 
+	// Ports v3's players-ever-joined counting: flush stats, then count UUID stats files
+	// under PLAYER_STATS_DIR (players/stats on current versions, not <level-name>/stats)
+	// whose minecraft:custom/minecraft:play_time value is positive.
+	public static Set<String> getUniquePlayersEverJoined() {
+		Set<String> uniquePlayers = new HashSet<>();
+
+		if (SERVER == null) {
+			return uniquePlayers;
+		}
+
+		try {
+			SERVER.getPlayerList().saveAll();
+		} catch (Exception ignored) {
+		}
+
+		Path statsDir = SERVER.getWorldPath(LevelResource.PLAYER_STATS_DIR);
+		if (statsDir == null || !Files.isDirectory(statsDir)) {
+			return uniquePlayers;
+		}
+
+		try (Stream<Path> stream = Files.list(statsDir)) {
+			for (Path file : stream.filter(Files::isRegularFile).filter(path -> path.getFileName().toString().endsWith(".json")).toList()) {
+				String fileName = file.getFileName().toString();
+
+				try {
+					UUID.fromString(fileName.substring(0, fileName.length() - ".json".length()));
+					if (getStatValue(file, "minecraft:custom", "minecraft:play_time") > 0) {
+						uniquePlayers.add(fileName);
+					}
+				} catch (Exception ignored) {
+				}
+			}
+		} catch (Exception ignored) {
+		}
+
+		return uniquePlayers;
+	}
+
+	private static int getStatValue(Path file, String type, String stat) {
+		try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+			JsonObject stats = JsonParser.parseReader(reader).getAsJsonObject().getAsJsonObject("stats");
+			JsonObject typeStats = stats != null ? stats.getAsJsonObject(type) : null;
+			JsonElement statValue = typeStats != null ? typeStats.get(stat) : null;
+
+			return statValue != null && statValue.isJsonPrimitive() ? statValue.getAsInt() : 0;
+		} catch (Exception ignored) {
+			return 0;
+		}
+	}
+
 	public static void initChannelMonitor() {
 		CHANNEL_MONITOR_TIMER.schedule(new TimerTask() {
 			@Override
@@ -561,16 +618,7 @@ public class Utils {
 					if (CONFIG.generic.updateChannelTopic) {
 						long epochSecond = Instant.now().getEpochSecond();
 
-						Properties properties = new Properties();
-						try (FileInputStream fis = new FileInputStream("server.properties")) {
-							properties.load(fis);
-						}
-
-						int uniquePlayerCount = 0;
-						try {
-							uniquePlayerCount = FileUtils.listFiles(new File((properties.getProperty("level-name") + "/stats/")), null, false).size();
-						} catch (Exception ignored) {
-						}
+						int uniquePlayerCount = getUniquePlayersEverJoined().size();
 
 						String topic = Translations.translateMessage("message.onlineChannelTopic").replace("%onlinePlayerCount%", Integer.toString(SERVER.getPlayerCount())).replace("%maxPlayerCount%", Integer.toString(SERVER.getMaxPlayers())).replace("%uniquePlayerCount%", Integer.toString(uniquePlayerCount)).replace("%serverStartedTime%", SERVER_STARTED_TIME).replace("%lastUpdateTime%", Long.toString(epochSecond)).replace("%nextUpdateTime%", Long.toString(epochSecond + CONFIG.generic.channelUpdateInterval / 1000));
 
