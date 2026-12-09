@@ -6,10 +6,12 @@ import com.xujiayao.discord_mc_chat.commands.CommandManager;
 import com.xujiayao.discord_mc_chat.commands.LocalCommandSender;
 import com.xujiayao.discord_mc_chat.commands.impl.LinkCommand;
 import com.xujiayao.discord_mc_chat.config.ConfigManager;
+import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.IdentifierArgument;
+import net.minecraft.commands.suggestions.SuggestionContext;
+import net.minecraft.commands.suggestions.SuggestionProviders;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -18,10 +20,10 @@ import net.minecraft.server.permissions.PermissionCheck;
 
 import java.util.function.Function;
 
-import static net.minecraft.commands.Commands.LEVEL_ADMINS;
-import static net.minecraft.commands.Commands.LEVEL_GAMEMASTERS;
-import static net.minecraft.commands.Commands.LEVEL_MODERATORS;
-import static net.minecraft.commands.Commands.LEVEL_OWNERS;
+import static net.minecraft.commands.CommandPermissionLevels.LEVEL_ADMINS;
+import static net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS;
+import static net.minecraft.commands.CommandPermissionLevels.LEVEL_MODERATORS;
+import static net.minecraft.commands.CommandPermissionLevels.LEVEL_OWNERS;
 import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
 
@@ -40,19 +42,19 @@ public final class MinecraftCommands {
 		var stats = literal("stats")
 				.requires(Commands.hasPermission(of("command_permission_levels.stats", -1)))
 				.then(argument("type", IdentifierArgument.id())
-						.suggests((_, builder) -> SharedSuggestionProvider.suggestResource(
-								BuiltInRegistries.STAT_TYPE.keySet(), builder))
+						.suggests(SuggestionProviders.serverOnly((_, _, builder) -> SuggestionContext.suggestResource(
+								BuiltInRegistries.STAT_TYPE.keySet(), builder)))
 						.then(argument("stat", IdentifierArgument.id())
-								.suggests((ctx, builder) -> {
+								.suggests(SuggestionProviders.serverOnly((_, ctx, builder) -> {
 									try {
 										Identifier typeLoc = ctx.getArgument("type", Identifier.class);
 										return BuiltInRegistries.STAT_TYPE.get(typeLoc)
-												.map(holder -> SharedSuggestionProvider.suggestResource(holder.value().getRegistry().keySet(), builder))
+												.map(holder -> SuggestionContext.suggestResource(holder.value().getRegistry().keySet(), builder))
 												.orElseGet(builder::buildFuture);
 									} catch (Exception ignored) {
 										return builder.buildFuture();
 									}
-								})
+								}))
 								.executes(ctx -> {
 									Identifier typeLoc = ctx.getArgument("type", Identifier.class);
 									Identifier statLoc = ctx.getArgument("stat", Identifier.class);
@@ -102,11 +104,11 @@ public final class MinecraftCommands {
 	private static PermissionCheck of(String configPath, int defaultLevel) {
 		int opLevel = ConfigManager.getInt(configPath, defaultLevel);
 		return switch (opLevel) {
-			case 4 -> Commands.LEVEL_OWNERS;
-			case 3 -> Commands.LEVEL_ADMINS;
-			case 2 -> Commands.LEVEL_GAMEMASTERS;
-			case 1 -> Commands.LEVEL_MODERATORS;
-			default -> Commands.LEVEL_ALL;
+			case 4 -> CommandPermissionLevels.LEVEL_OWNERS;
+			case 3 -> CommandPermissionLevels.LEVEL_ADMINS;
+			case 2 -> CommandPermissionLevels.LEVEL_GAMEMASTERS;
+			case 1 -> CommandPermissionLevels.LEVEL_MODERATORS;
+			default -> CommandPermissionLevels.LEVEL_ALL;
 		};
 	}
 

@@ -217,7 +217,17 @@
 - **验证**：`./gradlew clean` + `./gradlew build`（守护进程）全绿、零编译警告/零 Gradle 弃用警告；临时 JUnit（语言文件读取/注释容错/无 assets/损坏归档/归档识别）通过后删除，最终只剩 SmokeTest（1 test / 0 failures）。
 - **建议实机测试**：① 把 Stellarity Resource Pack 放入服务端 `resourcepacks/` 并重启，进度标题/描述在 Discord 中正常翻译；② 删除该文件后恢复为原始 key（确认来源确实生效）；③ 普通 mod（自带 assets/lang）翻译行为不变。
 
+## 工作 36 · 2026/12/9 · 适配 Minecraft 26.4
+- **用户可见（收窄）**：同一份 jar 支持 Fabric 与 NeoForge 26.4；MC 依赖下限改为 26.4（Fabric `>=26.4.0` / NeoForge `[26.4.0-beta,)`，下限带 `-beta` 是因为目前只有 NeoForge `26.4.0.0-beta`，按 Maven 版本序它小于 `26.4.0`），26.3 不再可加载。除版本收窄外功能与行为无变化。
+- **问题**：beta.3 在 26.4 上启动即崩——`MixinApplyError: dmcc.mixins.json:MixinCommands ... @Shadow field dispatcher was not located in the target class net.minecraft.commands.Commands`。
+- **根因**：26.4 的 `Commands` 不再持有 `CommandDispatcher`（`getDispatcher()` 移除），构造时把注册好的 dispatcher 转换为解析树 `parseBox()` 与补全树 `suggestionBox()`；`Commands.LEVEL_*` 移至 `CommandPermissionLevels`；`SharedSuggestionProvider` 移除；补全改为针对 `SuggestionContext` 计算，原版服务端只为玩家实现了它（`ServerPlayerSuggestionContext`）。
+- **修复**：`MixinCommands` 改注入具名静态方法 `registerVanillaCommands` 的 TAIL（每次加载与 `/reload` 都经过，NeoForge 上位于 `onCommandRegister` 之后）；`MinecraftCommands` 换用 `CommandPermissionLevels`，`/dmcc stats` 两级补全改用 `SuggestionProviders.serverOnly(...)`；Discord `/console`、`/execute` 补全新增 `ConsoleSuggestionContext`（照搬 `ServerPlayerSuggestionContext`），每次请求建一次，每个输入仍只解析一次，过滤与拼接逻辑未改动。
+- **文档**：README_CN §1、`bug.yml` 版本下拉、`config_standalone.yml` 示例 `minecraft_version` 更新为 26.4。
+- **验证**：`./gradlew clean` + `./gradlew build` 全绿、零编译警告/零 Gradle 弃用警告（SmokeTest 1 test / 0 failures）；Fabric 26.4（Fabric API 0.169.2+26.4）与 NeoForge 26.4.0.0-beta 专用服务端实机启动均无 Mixin 报错，控制台 `dmcc help` 及 `/reload` 后的 `dmcc help` 正常；临时探针（已删除）在两端以 OP 4 / OP 0 计算补全：根指令、`dmcc` 与 `dmcc ` 的子指令、`/dmcc stats` 两级参数、原版 `gamemode` 均正确，OP 0 下 `gamemode` 不出现。
+- **建议实机测试**：接入 Discord bot 后 `/console`、`/execute` 的 `command` 补全（OP 0 / OP 4 各一次）；游戏内 `/dmcc stats` 的 Tab 补全。
+
 ## 发布待办（汇总）
+- 26.4（工作 36）：发布时在 `update/versions.json` 为新版本写 `"compatibility": ["26.4"]`，否则 26.4 上的更新检查会报没有可用版本。
 - 待处理（按用户裁决都先不动）：`.github/ISSUE_TEMPLATE/bug.yml` 的 v2 残留文案；`docs/package.json` 缺 `license` 字段；`README.md`（英文翻译件）与 `README_CN.md` 的同步；配置迁移工具（发布前会提供在线版本，届时新键不再需要手工补）。
 - 已核对无需改动：`update/versions.json` 的 `3.0.0-beta.3` 条目本就是 `"compatibility": ["26.3"]`；存量用户 `config.yml` 补 IPv6 规则按开发者裁决暂不处理。
 - 后续可做（收益很小）：`countStatResultEntries` 在 `/dmcc info` 时于请求线程触发 `playerList.saveAll()` + 整目录 stats 扫描；`ServerHandler` 之外仍有 5 处按名线性扫描 `multi_server.servers`；`getPlayerName` 静默 null（消费方已用 UUID 兜底）；`CommandManager.resolveTarget(...)` 是否下沉到独立工具类；Standalone 初始化失败后自动重连（工作 13 二期）。
