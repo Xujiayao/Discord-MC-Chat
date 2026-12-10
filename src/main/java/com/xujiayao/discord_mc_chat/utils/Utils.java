@@ -41,7 +41,6 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -54,7 +53,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Properties;
 import java.util.Set;
 import java.util.Timer;
 import java.util.TimerTask;
@@ -473,12 +471,9 @@ public class Utils {
 		try {
 			JsonArray players = new Gson().fromJson(IOUtils.toString(new File(FabricLoader.getInstance().getGameDir().toAbsolutePath() + "/usercache.json").toURI(), StandardCharsets.UTF_8), JsonArray.class);
 
-			Properties properties = new Properties();
-			properties.load(new FileInputStream("server.properties"));
-
 			Collection<File> files = new ArrayList<>();
 			try {
-				files = FileUtils.listFiles(new File((properties.getProperty("level-name") + "/stats/")), null, false);
+				files = FileUtils.listFiles(SERVER.getWorldPath(LevelResource.PLAYER_STATS_DIR).toFile(), null, false);
 			} catch (Exception ignored) {
 			}
 
