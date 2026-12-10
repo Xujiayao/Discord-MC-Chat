@@ -1,6 +1,6 @@
 # Changelog 更新日志
 
-## Discord-MC-Chat 2.7.1-compat.3 - 2026/9/17
+## Discord-MC-Chat 2.7.1-compat.4 - 2026/12/10
 
 To use the new voice channel features, please grant your Discord bot the "Connect" permission in the "Voice Channel Permissions" section at your Discord server's "Roles" menu.
 
@@ -28,16 +28,17 @@ The versions listed below have been tested. Other versions may still work but ha
 
 以下列出版本已经过测试。其他版本可能仍可运行，但尚未经过验证。
 
-- Minecraft 26.3
+- Minecraft 26.4
 
 ## New Features 新特性
 
-- Compatible with Minecraft 26.3
-  兼容 Minecraft 26.3
+- Compatible with Minecraft 26.4
+  兼容 Minecraft 26.4
 
 ## Changes 更改
 
-N/A
+- Fixed the issue where DMCC v2 displayed 0 unique players in the channel topic and /stats returned no results (#336 and #351)
+  修复了 DMCC v2 在频道主题中显示 0 名独立玩家、/stats 无结果的问题
 
 ## Removed 移除
 
@@ -46,7 +47,8 @@ N/A
 ## Contributors 贡献者
 
 - @Xujiayao
+- @joshuaallgaier2-cmd
 
 ## Detailed Information 详细信息
 
-https://github.com/Xujiayao/Discord-MC-Chat/compare/2.7.1-compat.2...2.7.1-compat.3
+https://github.com/Xujiayao/Discord-MC-Chat/compare/2.7.1-compat.3...2.7.1-compat.4
