@@ -1,10 +1,7 @@
 package com.xujiayao.discord_mc_chat.discord;
 
-import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.suggestion.Suggestion;
 import com.mojang.brigadier.suggestion.Suggestions;
-import com.mojang.brigadier.tree.CommandNode;
 import com.xujiayao.discord_mc_chat.utils.MarkdownParser;
 import com.xujiayao.discord_mc_chat.utils.Translations;
 import com.xujiayao.discord_mc_chat.utils.Utils;
@@ -23,6 +20,10 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.fellbaum.jemoji.EmojiManager;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.ParseBox;
+import net.minecraft.commands.ParseContext;
+import net.minecraft.commands.SuggestionBox;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.permissions.LevelBasedPermissionSet;
@@ -40,7 +41,6 @@ import java.io.FileNotFoundException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Stream;
 import java.util.zip.GZIPInputStream;
@@ -122,8 +122,8 @@ public class DiscordEventListener extends ListenerAdapter {
 					} else {
 						e.getHook().sendMessage(Translations.translate("discord.deListener.oscInteraction.executingCommand")).submit().whenComplete((v, ex) -> {
 							CommandSourceStack source = new CommandSourceStack(new DiscordCommandSource(e), Vec3.ZERO, Vec2.ZERO, SERVER.overworld(), LevelBasedPermissionSet.OWNER, Component.literal("Discord-MC-Chat"), SERVER);
-							ParseResults<CommandSourceStack> results = SERVER.getCommands().getDispatcher().parse(command, source);
-							SERVER.getCommands().performCommand(results, command);
+							ParseBox.Result result = SERVER.getCommands().parseBox().parse(command, ParseContext.of(source));
+							Commands.performCommand(source, result, command);
 						});
 					}
 				} else {
@@ -190,25 +190,21 @@ public class DiscordEventListener extends ListenerAdapter {
 
 			e.replyChoices(options).queue();
 		} else if ("console".equals(e.getName()) && "command".equals(e.getFocusedOption().getName())) {
-			CommandDispatcher<CommandSourceStack> dispatcher = SERVER.getCommands().getDispatcher();
+			SuggestionBox suggestionBox = SERVER.getCommands().suggestionBox();
 
 			try {
-				String input = e.getFocusedOption().getValue();
-				if (input.startsWith("/")) {
-					input = input.substring(1);
-				}
+				String input = Commands.trimOptionalPrefix(e.getFocusedOption().getValue());
 
 				List<String> temp = new ArrayList<>();
 
-				ParseResults<CommandSourceStack> results = dispatcher.parse(input, SERVER.createCommandSourceStack());
-				Suggestions suggestions = dispatcher.getCompletionSuggestions(results).get();
+				ConsoleSuggestionContext context = new ConsoleSuggestionContext(SERVER.createCommandSourceStack());
+				SuggestionBox.Result result = suggestionBox.parse(input, context);
+				Suggestions suggestions = result.computeSuggestions().get();
 
-				int size = results.getContext().getNodes().size();
-				if (size > 0) {
-					Map<CommandNode<CommandSourceStack>, String> map = dispatcher.getSmartUsage(results.getContext().getNodes().get(size - 1).getNode(), SERVER.createCommandSourceStack());
-
-					for (String string : map.values()) {
-						temp.add((string.length() > 100) ? string.substring(0, 99) : string);
+				var nodes = result.parseResults().getContext().getNodes();
+				if (!nodes.isEmpty()) {
+					for (String usage : suggestionBox.getSmartUsage(nodes.getLast().getNode(), context).values()) {
+						temp.add(usage.length() > 100 ? usage.substring(0, 99) : usage);
 					}
 				}
 

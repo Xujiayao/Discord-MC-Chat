@@ -165,6 +165,7 @@ public class Main implements DedicatedServerModInitializer {
 			MULTI_SERVER.start();
 		}
 
+		MinecraftCommands.registerPermissionCheck();
 		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> MinecraftCommands.register(dispatcher));
 
 		ServerLifecycleEvents.SERVER_STARTED.register(server -> {
