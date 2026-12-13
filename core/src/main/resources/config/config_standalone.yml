@@ -176,6 +176,7 @@ channel_updating:
     enable: true
     channels:
       - "channel-name-here"
+      - "console-dmcc"
       - "console-smp"
       - "console-cmp"
   voice_channel_updating:
