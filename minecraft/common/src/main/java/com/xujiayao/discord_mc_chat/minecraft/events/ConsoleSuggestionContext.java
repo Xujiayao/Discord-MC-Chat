@@ -39,7 +39,7 @@ final class ConsoleSuggestionContext implements SuggestionContext {
 
 	ConsoleSuggestionContext(CommandSourceStack source) {
 		this.source = source;
-		this.holderLookups = source.getServer().reloadableRegistries().lookup().filterFeatures(source.enabledFeatures());
+		this.holderLookups = source.holderLookups().filterFeatures(source.enabledFeatures());
 	}
 
 	@Override
@@ -108,10 +108,15 @@ final class ConsoleSuggestionContext implements SuggestionContext {
 	                                                                  SuggestionContext.ElementSuggestionType elements,
 	                                                                  SuggestionsBuilder builder,
 	                                                                  Predicate<E> filter) {
-		return holderLookups.lookup(key).map(registry -> {
-			suggestRegistryElements(registry, elements, builder, filter);
-			return builder.buildFuture();
-		}).orElseGet(Suggestions::empty);
+		HolderLookup.RegistryLookup<E> lookup = server().registryAccess().lookup(key).orElse(null);
+		if (lookup == null) {
+			lookup = source.holderLookups().lookup(key).orElse(null);
+		}
+		if (lookup == null) {
+			return Suggestions.empty();
+		}
+		suggestRegistryElements(lookup, elements, builder, filter);
+		return builder.buildFuture();
 	}
 
 	@Override
