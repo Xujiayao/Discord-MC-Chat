@@ -3,7 +3,10 @@
   "package": "com.xujiayao.discord_mc_chat.minecraft.mixins",
   "compatibilityLevel": "JAVA_25",
   "mixins": [
+    "MixinChatConnection",
+    "MixinCommandBroadcast",
     "MixinCommands",
+    "MixinDedicatedChat",
     "MixinEmoteCommands",
     "MixinGameModeCommand",
     "MixinMinecraftServer",

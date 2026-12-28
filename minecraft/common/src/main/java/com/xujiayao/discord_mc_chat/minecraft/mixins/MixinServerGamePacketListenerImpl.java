@@ -1,19 +1,25 @@
 package com.xujiayao.discord_mc_chat.minecraft.mixins;
 
-import com.xujiayao.discord_mc_chat.Constants;
 import com.xujiayao.discord_mc_chat.events.EventManager;
+import com.xujiayao.discord_mc_chat.minecraft.chat.ChatAttempt;
 import com.xujiayao.discord_mc_chat.minecraft.events.MinecraftEvents;
 import com.xujiayao.discord_mc_chat.minecraft.linking.PlayerFreezeManager;
 import net.minecraft.network.chat.LastSeenMessages;
+import net.minecraft.network.chat.ChatType;
 import net.minecraft.network.chat.PlayerChatMessage;
+import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ServerboundChatCommandSignedPacket;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.FilteredText;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.function.Consumer;
 
 /**
  * @author Xujiayao
@@ -24,16 +30,39 @@ final class MixinServerGamePacketListenerImpl {
 	@Shadow
 	public ServerPlayer player;
 
-	@Inject(method = "broadcastChatMessage", at = @At("HEAD"), cancellable = true)
-	private void broadcastChatMessage(PlayerChatMessage message, CallbackInfo ci) {
-		EventManager.post(new MinecraftEvents.PlayerChat(
-				message,
-				player
-		));
+	// Select the ordinary packet continuation by its descriptor, not the synthetic lambda number.
+	@ModifyArg(method = "desc=/^\\(Lnet\\/minecraft\\/network\\/protocol\\/game\\/ServerboundChatPacket;Ljava\\/util\\/Optional;\\)V$/",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/util/FutureChain;append(Ljava/util/concurrent/CompletableFuture;Ljava/util/function/Consumer;)V"), index = 1, allow = 1)
+	private Consumer<FilteredText> dmccWrapChat(Consumer<FilteredText> original) {
+		return ChatAttempt.wrap(player, original);
+	}
 
-		if (Constants.OVERWRITE_MINECRAFT_SOURCE_MESSAGES.get()) {
-			ci.cancel();
-		}
+	// Vanilla and patched runtimes capture the first two lambda arguments in different orders.
+	@ModifyArg(method = "desc=/^\\((?:Lnet\\/minecraft\\/network\\/chat\\/(?:PlayerChatMessage|Component);){2}Lnet\\/minecraft\\/server\\/network\\/FilteredText;\\)V$/",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;broadcastChatMessage(Lnet/minecraft/network/chat/PlayerChatMessage;)V"), index = 0, allow = 1)
+	private PlayerChatMessage dmccArm(PlayerChatMessage message) {
+		ChatAttempt.arm(message);
+		return message;
+	}
+
+	@Inject(method = "broadcastChatMessage", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/MinecraftServer;getPlayerList()Lnet/minecraft/server/players/PlayerList;"), allow = 1)
+	private void dmccEnterPlayer(CallbackInfo ci) {
+		ChatAttempt.enterPlayer();
+	}
+
+	@Inject(method = "broadcastChatMessage", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;detectChatRateSpam()V", shift = At.Shift.AFTER), allow = 1)
+	private void dmccComplete(CallbackInfo ci) {
+		ChatAttempt.complete();
+	}
+
+	@Inject(method = "sendPlayerChatMessage", at = @At("HEAD"))
+	private void dmccPrepare(PlayerChatMessage message, ChatType.Bound type, CallbackInfo ci) {
+		ChatAttempt.prepare(player, message);
+	}
+
+	@ModifyArg(method = "sendPlayerChatMessage", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;send(Lnet/minecraft/network/protocol/Packet;)V"), index = 0, allow = 1)
+	private Packet<?> dmccSending(Packet<?> packet) {
+		return ChatAttempt.sending(player, packet);
 	}
 
 	/**

@@ -41,8 +41,6 @@ public final class Constants {
 			.callTimeout(30, TimeUnit.SECONDS)
 			.build();
 
-	public static final AtomicBoolean OVERWRITE_MINECRAFT_SOURCE_MESSAGES = new AtomicBoolean(false);
-
 	/**
 	 * Whether unlinked players are reminded (and enforced) when they join. Pushed by the Server on login.
 	 * <p>
