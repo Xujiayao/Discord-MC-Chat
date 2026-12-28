@@ -9,6 +9,9 @@ public final class MinecraftTestBootstrap {
 	}
 
 	public static synchronized void init() {
+		// The unshaded test runtime contains both providers. Set this in the game test class loader,
+		// not on the Gradle worker itself (which cannot see Minecraft's logging dependencies).
+		System.setProperty("slf4j.provider", "org.apache.logging.slf4j.SLF4JServiceProvider");
 		SharedConstants.tryDetectVersion();
 		Bootstrap.bootStrap();
 	}
