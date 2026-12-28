@@ -55,7 +55,7 @@ final class DiscordEventHandler extends ListenerAdapter {
 	 * deletes. Invalidation is explicit in {@link #onMessageDelete(MessageDeleteEvent)}, with no TTL (matching the
 	 * previous behaviour); the map is synchronized because JDA event-pool and callback-pool threads both touch it.
 	 */
-	private static final Map<String, CachedMessage> messageCache = Collections.synchronizedMap(
+	private final Map<String, CachedMessage> messageCache = Collections.synchronizedMap(
 			new LinkedHashMap<>(MAX_CACHE_SIZE, 0.75f, true) {
 				@Override
 				protected boolean removeEldestEntry(Map.Entry<String, CachedMessage> eldest) {
@@ -335,15 +335,7 @@ final class DiscordEventHandler extends ListenerAdapter {
 			return;
 		}
 
-		// Only handle messages from the configured in-game-chat channel (same as minecraft_to_discord player chat)
-		String configuredChannel = ConfigManager.getString("broadcasts.minecraft_to_discord.player.chat", "in-game-chat");
-		if (configuredChannel.isBlank()) {
-			return;
-		}
-
-		String channelId = event.getChannel().getId();
-		String channelName = event.getChannel().getName();
-		if (!channelId.equals(configuredChannel) && !channelName.equalsIgnoreCase(configuredChannel)) {
+		if (!DiscordManager.isPlayerChatSource(event.getJDA(), event.getChannel().getId())) {
 			return;
 		}
 
@@ -482,14 +474,7 @@ final class DiscordEventHandler extends ListenerAdapter {
 			return;
 		}
 
-		String configuredChannel = getRequiredPlayerChatChannel();
-		if (configuredChannel == null) {
-			return;
-		}
-
-		String channelId = event.getChannel().getId();
-		String channelName = event.getChannel().getName();
-		if (!channelId.equals(configuredChannel) && !channelName.equalsIgnoreCase(configuredChannel)) {
+		if (!DiscordManager.isPlayerChatSource(event.getJDA(), event.getChannel().getId())) {
 			return;
 		}
 
@@ -507,11 +492,13 @@ final class DiscordEventHandler extends ListenerAdapter {
 			case CUSTOM -> ":" + emoji.getName() + ":";
 		};
 
-		event.retrieveMessage().queue(targetMessage -> broadcastReaction(reactorName, roleColor, emojiText, targetMessage),
-				_ -> broadcastReaction(reactorName, roleColor, emojiText, null));
+		event.retrieveMessage().queue(targetMessage -> broadcastReaction(event, reactorName, roleColor, emojiText, targetMessage),
+				_ -> broadcastReaction(event, reactorName, roleColor, emojiText, null));
 	}
 
-	private static void broadcastReaction(String reactorName, String roleColor, String emojiText, Message targetMessage) {
+	private static void broadcastReaction(MessageReactionAddEvent event, String reactorName, String roleColor, String emojiText, Message targetMessage) {
+		// Retrieval is asynchronous; discard results from a previous connection after a reload.
+		if (!DiscordManager.isPlayerChatSource(event.getJDA(), event.getChannel().getId())) return;
 		List<TextSegment> segments = DiscordMessageParser.buildReactionSegments(reactorName, roleColor, emojiText);
 		DiscordRelayPacket packet = new DiscordRelayPacket(DiscordRelayPacket.EventType.REACTION, segments);
 		if (targetMessage != null) {
@@ -527,14 +514,7 @@ final class DiscordEventHandler extends ListenerAdapter {
 			return;
 		}
 
-		String configuredChannel = getRequiredPlayerChatChannel();
-		if (configuredChannel == null) {
-			return;
-		}
-
-		String channelId = event.getChannel().getId();
-		String channelName = event.getChannel().getName();
-		if (!channelId.equals(configuredChannel) && !channelName.equalsIgnoreCase(configuredChannel)) {
+		if (!DiscordManager.isPlayerChatSource(event.getJDA(), event.getChannel().getId())) {
 			return;
 		}
 
@@ -589,14 +569,7 @@ final class DiscordEventHandler extends ListenerAdapter {
 			return;
 		}
 
-		String configuredChannel = getRequiredPlayerChatChannel();
-		if (configuredChannel == null) {
-			return;
-		}
-
-		String channelId = event.getChannel().getId();
-		String channelName = event.getChannel().getName();
-		if (!channelId.equals(configuredChannel) && !channelName.equalsIgnoreCase(configuredChannel)) {
+		if (!DiscordManager.isPlayerChatSource(event.getJDA(), event.getChannel().getId())) {
 			return;
 		}
 
@@ -627,17 +600,9 @@ final class DiscordEventHandler extends ListenerAdapter {
 		NetworkManager.broadcastToClients(packet);
 	}
 
-	private String getRequiredPlayerChatChannel() {
-		String configPath = "broadcasts.minecraft_to_discord.player.chat";
-		String configuredChannel = ConfigManager.getString(configPath, "in-game-chat");
-		if (configuredChannel == null || configuredChannel.isBlank()) {
-			LOGGER.error(I18nManager.getDmccTranslation("discord.manager.channel_identifier_missing", configPath));
-			return null;
-		}
-		return configuredChannel;
-	}
-
 	private void cacheMessage(Message message) {
+		// System/webhook and console events can reach this method before the ordinary chat gate.
+		if (!DiscordManager.isPlayerChatSource(message.getJDA(), message.getChannel().getId())) return;
 		Member member = message.getMember();
 		String name = member != null ? member.getEffectiveName() : message.getAuthor().getName();
 		String roleColor = DiscordMessageParser.getRoleColorHex(member);
