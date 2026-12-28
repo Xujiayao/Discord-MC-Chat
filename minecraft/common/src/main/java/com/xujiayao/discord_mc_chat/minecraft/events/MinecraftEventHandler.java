@@ -8,6 +8,7 @@ import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.serialization.JsonOps;
 import com.xujiayao.discord_mc_chat.Constants;
 import com.xujiayao.discord_mc_chat.DMCC;
+import com.xujiayao.discord_mc_chat.client.ChatSession;
 import com.xujiayao.discord_mc_chat.commands.impl.StatsCommand;
 import com.xujiayao.discord_mc_chat.config.ConfigManager;
 import com.xujiayao.discord_mc_chat.config.I18nManager;
@@ -297,7 +298,7 @@ public final class MinecraftEventHandler {
 			var player = event.serverPlayer();
 			String content = TranslationManager.get(event.playerChatMessage().decoratedContent());
 			if (content.isBlank()) return;
-			NetworkManager.sendPacketToServer(new ChatPackets.PublicPlayerChat(event.id(), event.route(), player.getUUID(),
+			ChatSession.submit(event.session(), new ChatPackets.PublicPlayerChat(event.id(), event.session().route(), player.getUUID(),
 					player.getName().getString(), player.getDisplayName().getString(), playerAvatarIdentifier(player), content));
 		});
 

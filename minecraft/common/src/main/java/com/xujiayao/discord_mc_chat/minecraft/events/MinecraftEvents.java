@@ -2,6 +2,7 @@ package com.xujiayao.discord_mc_chat.minecraft.events;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
+import com.xujiayao.discord_mc_chat.client.ChatSession;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.AdvancementProgress;
 import net.minecraft.commands.CommandSourceStack;
@@ -48,7 +49,7 @@ public final class MinecraftEvents {
 
 	public record PlayerChat(
 			UUID id,
-			String route,
+			ChatSession.State session,
 			PlayerChatMessage playerChatMessage,
 			ServerPlayer serverPlayer
 	) {

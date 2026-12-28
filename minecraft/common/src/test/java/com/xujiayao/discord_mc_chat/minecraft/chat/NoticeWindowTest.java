@@ -16,16 +16,19 @@ class NoticeWindowTest {
 		var id = UUID.randomUUID();
 		var oldSession = new Object();
 		var recipients = new HashSet<>(Set.of(oldSession));
-		window.remember(id, recipients);
+		var owner = new Object();
+		window.remember(id, owner, recipients);
+		assertTrue(window.take(id, new Object()).isEmpty());
+		window.remember(id, owner, recipients);
 		recipients.add(new Object());
 		now.set(4_999_999_999L);
-		assertEquals(Set.of(oldSession), window.take(id));
-		assertTrue(window.take(id).isEmpty());
-		window.remember(id, recipients);
+		assertEquals(Set.of(oldSession), window.take(id, owner));
+		assertTrue(window.take(id, owner).isEmpty());
+		window.remember(id, owner, recipients);
 		now.addAndGet(5_000_000_000L);
-		assertTrue(window.take(id).isEmpty());
-		window.remember(id, recipients);
+		assertTrue(window.take(id, owner).isEmpty());
+		window.remember(id, owner, recipients);
 		window.clear();
-		assertTrue(window.take(id).isEmpty());
+		assertTrue(window.take(id, owner).isEmpty());
 	}
 }

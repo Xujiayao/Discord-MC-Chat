@@ -170,17 +170,19 @@ public final class ChatAttempt {
 	}
 
 	private void commit() {
-		if (!evidence.consume() || !session.route().equals(ChatSession.current().route()) || !same(approved)
+		if (!evidence.consume() || !session.isCurrent() || !same(approved)
 				|| !approved.decoratedContent().getString().equals(semanticText)) return;
 		boolean alert = session.live() && session.notifySource() && semanticText.contains("@");
 		if (!session.publish() && !alert) return;
 		UUID id = UUID.randomUUID();
-		if (alert) NOTICES.remember(id, visible);
-		EventManager.post(new MinecraftEvents.PlayerChat(id, session.route(), approved, author));
+		if (alert) NOTICES.remember(id, session.owner(), visible);
+		EventManager.post(new MinecraftEvents.PlayerChat(id, session, approved, author));
 	}
 
 	public static void notifyVisible(SourceMentionNotice notice, Consumer<ServerPlayer> send) {
-		for (var connection : NOTICES.take(notice.id)) {
+		var current = ChatSession.current();
+		if (!current.live() || !current.notifySource()) return;
+		for (var connection : NOTICES.take(notice.id, current.owner())) {
 			var player = connection.player;
 			if (player.connection == connection && !player.hasDisconnected() && player.getChatVisibility() == ChatVisiblity.FULL
 					&& (notice.everyone || notice.recipients.contains(player.getStringUUID()))) send.accept(player);

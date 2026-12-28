@@ -12,21 +12,21 @@ final class NoticeWindow<T> {
 	private static final int LIMIT = 256;
 	private final LongSupplier clock;
 	private final LinkedHashMap<UUID, Ticket<T>> waiting = new LinkedHashMap<>();
-	private record Ticket<T>(long start, Set<T> visible) {}
+	private record Ticket<T>(long start, Object owner, Set<T> visible) {}
 
 	NoticeWindow(LongSupplier clock) { this.clock = clock; }
 
-	void remember(UUID id, Set<T> visible) {
+	void remember(UUID id, Object owner, Set<T> visible) {
 		long now = clock.getAsLong();
 		while (!waiting.isEmpty() && (waiting.size() >= LIMIT || now - waiting.firstEntry().getValue().start >= TTL)) {
 			waiting.pollFirstEntry();
 		}
-		waiting.put(id, new Ticket<>(now, Set.copyOf(visible)));
+		waiting.put(id, new Ticket<>(now, owner, Set.copyOf(visible)));
 	}
 
-	Set<T> take(UUID id) {
+	Set<T> take(UUID id, Object owner) {
 		Ticket<T> ticket = waiting.remove(id);
-		return ticket != null && clock.getAsLong() - ticket.start < TTL ? ticket.visible : Set.of();
+		return ticket != null && owner == ticket.owner && clock.getAsLong() - ticket.start < TTL ? ticket.visible : Set.of();
 	}
 
 	void clear() { waiting.clear(); }
