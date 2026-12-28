@@ -111,13 +111,13 @@ public final class MinecraftMessageParser {
 		);
 	}
 
-	public static List<TextSegment> buildOverwriteUserMessageSegments(String serverName,
-	                                                                  String effectiveName,
-	                                                                  String roleColor,
-	                                                                  List<TextSegment> parsedMessageSegments) {
+	public static List<TextSegment> buildEchoUserMessageSegments(String serverName,
+	                                                             String effectiveName,
+	                                                             String roleColor,
+	                                                             List<TextSegment> parsedMessageSegments) {
 		String mode = ConfigManager.getString("mode", "single_server");
 		return buildTemplateSegments(
-				customMessageNode("overwrite", mode, "user_message"),
+				customMessageNode("echo_to_source", mode, "user_message"),
 				serverName,
 				effectiveName,
 				roleColor,
@@ -125,10 +125,10 @@ public final class MinecraftMessageParser {
 		);
 	}
 
-	public static List<TextSegment> buildOverwriteSystemMessageSegments(String serverName, List<TextSegment> parsedMessageSegments) {
+	public static List<TextSegment> buildEchoSystemMessageSegments(String serverName, List<TextSegment> parsedMessageSegments) {
 		String mode = ConfigManager.getString("mode", "single_server");
 		return buildTemplateSegments(
-				customMessageNode("overwrite", mode, "system_message"),
+				customMessageNode("echo_to_source", mode, "system_message"),
 				serverName,
 				"",
 				"white",
