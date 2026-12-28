@@ -1,16 +1,16 @@
 package com.xujiayao.discord_mc_chat.minecraft.mixins;
 
 import com.mojang.brigadier.context.CommandContext;
-import com.xujiayao.discord_mc_chat.Constants;
-import com.xujiayao.discord_mc_chat.events.EventManager;
-import com.xujiayao.discord_mc_chat.minecraft.events.MinecraftEvents;
+import com.xujiayao.discord_mc_chat.minecraft.chat.CommandBroadcast;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.ChatType;
 import net.minecraft.network.chat.PlayerChatMessage;
 import net.minecraft.server.commands.SayCommand;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
+
+import java.util.function.Consumer;
 
 /**
  * @author Xujiayao
@@ -18,15 +18,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(SayCommand.class)
 final class MixinSayCommand {
 
-	@Inject(method = "lambda$register$1", at = @At("HEAD"), cancellable = true)
-	private static void lambda$register$1(CommandContext<CommandSourceStack> c, PlayerChatMessage message, CallbackInfo ci) {
-		EventManager.post(new MinecraftEvents.SourceSay(
-				c,
-				message
-		));
-
-		if (Constants.OVERWRITE_MINECRAFT_SOURCE_MESSAGES.get()) {
-			ci.cancel();
-		}
+	@ModifyArg(method = CommandBroadcast.EXECUTOR, at = @At(value = "INVOKE", target = CommandBroadcast.RESOLVE), index = 2, allow = 1)
+	private static Consumer<PlayerChatMessage> dmccObserveSay(CommandContext<CommandSourceStack> context, String key,
+	                                                         Consumer<PlayerChatMessage> send) {
+		return CommandBroadcast.observe(context, send, ChatType.SAY_COMMAND);
 	}
 }
