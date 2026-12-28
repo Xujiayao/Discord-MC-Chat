@@ -1,23 +1,15 @@
 package com.xujiayao.discord_mc_chat.minecraft.mixins;
 
-import com.mojang.brigadier.context.CommandContext;
-import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import com.xujiayao.discord_mc_chat.Constants;
-import com.xujiayao.discord_mc_chat.events.EventManager;
-import com.xujiayao.discord_mc_chat.minecraft.events.MinecraftEvents;
+import com.mojang.brigadier.Command;
+import com.xujiayao.discord_mc_chat.minecraft.chat.CommandBroadcast;
+import com.xujiayao.discord_mc_chat.minecraft.chat.TellRawBroadcast;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.arguments.ComponentArgument;
-import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.commands.TellRawCommand;
-import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-
-import java.util.regex.Pattern;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 
 /**
  * @author Xujiayao
@@ -25,26 +17,24 @@ import java.util.regex.Pattern;
 @Mixin(TellRawCommand.class)
 final class MixinTellRawCommand {
 
-	@Unique
-	private static final Pattern TELLRAW_PATTERN = Pattern.compile("^tellraw @a .*");
+	@ModifyArg(method = "register", at = @At(value = "INVOKE", target = "Lcom/mojang/brigadier/builder/RequiredArgumentBuilder;"
+			+ "executes(Lcom/mojang/brigadier/Command;)Lcom/mojang/brigadier/builder/ArgumentBuilder;"), index = 0, allow = 1)
+	private static Command<CommandSourceStack> dmccObserveTellRaw(Command<CommandSourceStack> command) {
+		return TellRawBroadcast.observe(command);
+	}
 
-	@Inject(method = "lambda$register$0", at = @At("HEAD"), cancellable = true)
-	private static void lambda$register$0(CommandContext<CommandSourceStack> c, CallbackInfoReturnable<Integer> cir) throws CommandSyntaxException {
-		if (TELLRAW_PATTERN.matcher(c.getInput()).matches()) {
-			ServerPlayer player = EntityArgument.getPlayers(c, "targets").stream().findFirst().orElse(null);
-			if (player != null) {
-				Component component = ComponentArgument.getResolvedComponent(c, "message", player);
+	@ModifyArg(method = CommandBroadcast.EXECUTOR, at = @At(value = "INVOKE", target = "Lnet/minecraft/commands/arguments/ComponentArgument;"
+			+ "getResolvedComponent(Lcom/mojang/brigadier/context/CommandContext;Ljava/lang/String;Lnet/minecraft/world/entity/Entity;)"
+			+ "Lnet/minecraft/network/chat/Component;"), index = 2, allow = 1)
+	private static Entity dmccObserveRecipient(Entity target) {
+		TellRawBroadcast.resolvingFor(target);
+		return target;
+	}
 
-				EventManager.post(new MinecraftEvents.SourceTellRaw(
-						c,
-						component
-				));
-
-				if (Constants.OVERWRITE_MINECRAFT_SOURCE_MESSAGES.get()) {
-					cir.setReturnValue(1);
-					cir.cancel();
-				}
-			}
-		}
+	@ModifyArg(method = CommandBroadcast.EXECUTOR, at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerPlayer;"
+			+ "sendSystemMessage(Lnet/minecraft/network/chat/Component;)V"), index = 0, allow = 1)
+	private static Component dmccObserveComponent(Component resolved) {
+		TellRawBroadcast.sending(resolved);
+		return resolved;
 	}
 }
