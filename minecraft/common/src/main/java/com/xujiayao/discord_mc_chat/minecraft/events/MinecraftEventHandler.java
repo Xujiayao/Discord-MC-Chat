@@ -26,6 +26,7 @@ import com.xujiayao.discord_mc_chat.network.packets.ChatPackets;
 import com.xujiayao.discord_mc_chat.network.packets.CommandPackets.Info.ResponsePacket;
 import com.xujiayao.discord_mc_chat.network.packets.CommandPackets.Link.RequestPacket;
 import com.xujiayao.discord_mc_chat.network.packets.EventPackets.MinecraftEventPacket;
+import com.xujiayao.discord_mc_chat.server.message.MinecraftMessageParser;
 import com.xujiayao.discord_mc_chat.utils.EnvironmentUtils;
 import com.xujiayao.discord_mc_chat.utils.ExecutorServiceUtils;
 import com.xujiayao.discord_mc_chat.utils.SkinUtils;
@@ -298,6 +299,11 @@ public final class MinecraftEventHandler {
 			var player = event.serverPlayer();
 			String content = TranslationManager.get(event.playerChatMessage().decoratedContent());
 			if (content.isBlank()) return;
+			if (!event.session().publish()) {
+				var tokens = MinecraftMessageParser.notificationTokens(content, event.session().rendering());
+				if (!tokens.isEmpty()) ChatSession.lookup(event.session(), new ChatPackets.MentionLookup(event.id(), player.getDisplayName().getString(), tokens));
+				return;
+			}
 			ChatSession.submit(event.session(), new ChatPackets.PublicPlayerChat(event.id(), event.session().route(), player.getUUID(),
 					player.getName().getString(), player.getDisplayName().getString(), playerAvatarIdentifier(player), content));
 		});

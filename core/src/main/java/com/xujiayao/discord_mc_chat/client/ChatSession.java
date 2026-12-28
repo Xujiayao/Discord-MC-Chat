@@ -2,6 +2,7 @@ package com.xujiayao.discord_mc_chat.client;
 
 import com.xujiayao.discord_mc_chat.network.message.LocalRenderProfile;
 import com.xujiayao.discord_mc_chat.network.packets.ChatPackets.PublicPlayerChat;
+import com.xujiayao.discord_mc_chat.network.packets.ChatPackets.MentionLookup;
 import io.netty.channel.Channel;
 
 import java.util.concurrent.TimeUnit;
@@ -49,6 +50,12 @@ public final class ChatSession {
 	public static synchronized void submit(State origin, PublicPlayerChat chat) {
 		if (!origin.isCurrent() || !origin.publish || !origin.route.equals(chat.route)) return;
 		PendingPacketQueue.enqueue(origin.live() ? chat : chat.asReplay());
+	}
+
+	public static void lookup(State origin, MentionLookup lookup) {
+		if (origin.live() && !origin.publish && origin.notifySource && origin.channel.isWritable() && !lookup.tokens.isEmpty()) {
+			origin.channel.writeAndFlush(lookup);
+		}
 	}
 
 	public static synchronized void clear() { state = EMPTY; }

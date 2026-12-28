@@ -4,6 +4,7 @@ import com.xujiayao.discord_mc_chat.config.ConfigManager;
 import com.xujiayao.discord_mc_chat.config.I18nManager;
 import com.xujiayao.discord_mc_chat.network.NetworkManager;
 import com.xujiayao.discord_mc_chat.network.packets.ChatPackets.PublicPlayerChat;
+import com.xujiayao.discord_mc_chat.network.packets.ChatPackets.MentionLookup;
 import com.xujiayao.discord_mc_chat.network.packets.ChatPackets.SourceMentionNotice;
 import com.xujiayao.discord_mc_chat.network.packets.EventPackets.MinecraftRelayPacket;
 import com.xujiayao.discord_mc_chat.server.discord.DiscordManager;
@@ -36,9 +37,31 @@ final class PublicChatDispatcher implements AutoCloseable {
 		}
 	}
 
+	void lookup(Channel channel, PlayerChatRoute route, MentionLookup request) {
+		if (route.publish() || !route.sourceAlerts() || request.tokens == null || request.tokens.isEmpty()
+				|| request.tokens.size() > 32 || request.id == null || request.displayName == null) return;
+		long start = System.nanoTime();
+		try {
+			worker.execute(() -> {
+				if (!channel.isActive() || !fresh(start)) return;
+				var parsed = MinecraftMessageParser.parseNotificationTokens(request.tokens);
+				if (channel.isActive() && fresh(start) && (parsed.mentionEveryone() || !parsed.mentionedPlayerUuids().isEmpty())) {
+					channel.writeAndFlush(new SourceMentionNotice(request.id, MinecraftMessageParser.getMentionNotificationText(request.displayName),
+							ConfigManager.getString("account_linking.mention_notifications.style", "title"), parsed.mentionedPlayerUuids(), parsed.mentionEveryone()));
+				}
+			});
+		} catch (RejectedExecutionException busy) {
+			LOGGER.warn(I18nManager.getDmccTranslation("server.network.chat_busy"));
+		}
+	}
+
+	private boolean fresh(long start) {
+		return !worker.isShutdown() && System.nanoTime() - start < TimeUnit.SECONDS.toNanos(5);
+	}
+
 	void submit(String source, Channel channel, PlayerChatRoute route, PublicPlayerChat chat) {
 		if (chat.id == null || chat.author == null || chat.body == null || chat.body.isBlank() || !route.key().equals(chat.route)) return;
-		if (!route.publish() && (!route.sourceAlerts() || chat.replay)) return;
+		if (!route.publish()) return;
 		try {
 			worker.execute(() -> {
 				if (!claim(source, chat.id)) return;

@@ -3,6 +3,7 @@ package com.xujiayao.discord_mc_chat.network.packets;
 import com.xujiayao.discord_mc_chat.network.message.LocalRenderProfile;
 
 import java.io.Serial;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -42,6 +43,20 @@ public final class ChatPackets {
 
 		public PublicPlayerChat asReplay() {
 			return replay ? this : new PublicPlayerChat(id, route, author, playerName, displayName, textures, body, true);
+		}
+	}
+
+	/** When public destinations are off, resolve only potential mentions, never the sentence or skin. */
+	public static final class MentionLookup extends Packet {
+		@Serial private static final long serialVersionUID = 1L;
+		public final UUID id;
+		public final String displayName;
+		public final List<String> tokens;
+
+		public MentionLookup(UUID id, String displayName, List<String> tokens) {
+			this.id = id;
+			this.displayName = displayName;
+			this.tokens = List.copyOf(tokens);
 		}
 	}
 

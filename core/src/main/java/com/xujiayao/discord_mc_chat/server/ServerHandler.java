@@ -148,6 +148,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 		if (authenticated) {
 			switch (packet) {
 				case ChatPackets.PublicPlayerChat p -> server.chat.submit(clientName, ctx.channel(), chatRoute, p);
+				case ChatPackets.MentionLookup p -> server.chat.lookup(ctx.channel(), chatRoute, p);
 				case ConsoleLogBatchPacket p -> DiscordManager.sendConsoleForwardedBatchMessage(clientName, p.lines);
 				case MinecraftEventPacket p -> {
 					switch (p.type) {
