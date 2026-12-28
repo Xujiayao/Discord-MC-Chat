@@ -94,6 +94,7 @@ public final class AuthPackets {
 		public final String chatRoute;
 		public final boolean publishChat;
 		public final boolean notifySource;
+		public final boolean personalFilters;
 		public final LocalRenderProfile profile;
 		/**
 		 * Selected language code sent by server.
@@ -112,13 +113,14 @@ public final class AuthPackets {
 		 */
 		public final String unlinkedPlayerAction;
 
-		public LoginSuccessPacket(String language, String chatRoute, boolean publishChat, boolean notifySource,
+		public LoginSuccessPacket(String language, String chatRoute, boolean publishChat, boolean notifySource, boolean personalFilters,
 								  LocalRenderProfile profile, boolean consoleForwardingEnabled,
 								  boolean requireLinkingEnabled, String unlinkedPlayerAction) {
 			this.chatProtocol = ChatPackets.PROTOCOL;
 			this.chatRoute = chatRoute;
 			this.publishChat = publishChat;
 			this.notifySource = notifySource;
+			this.personalFilters = personalFilters;
 			this.profile = profile;
 			this.language = language;
 			this.consoleForwardingEnabled = consoleForwardingEnabled;

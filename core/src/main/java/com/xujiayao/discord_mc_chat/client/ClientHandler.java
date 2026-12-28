@@ -150,7 +150,7 @@ final class ClientHandler extends SimpleChannelInboundHandler<Packet> {
 					ctx.close();
 					return;
 				}
-				ChatSession.login(ctx.channel(), p.chatRoute, p.publishChat, p.notifySource, p.profile);
+				ChatSession.login(ctx.channel(), p.chatRoute, p.publishChat, p.notifySource, p.personalFilters, p.profile);
 				if (!PendingPacketQueue.onAuthenticated(ctx.channel(), p.chatRoute)) {
 					ChatSession.disconnect(ctx.channel());
 					ctx.close();

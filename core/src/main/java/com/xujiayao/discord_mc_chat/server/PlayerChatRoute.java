@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.UUID;
 
 /** Captured at login. The key is a routing identity, not a credential or an authorization token. */
-record PlayerChatRoute(String key, String discordId, boolean relay, boolean sourceAlerts) {
+record PlayerChatRoute(String key, String discordId, boolean relay, boolean sourceAlerts, boolean personalFilters) {
 	static PlayerChatRoute configured(String source) {
 		boolean relay = "standalone".equals(ModeManager.getMode())
 				&& ConfigManager.getBoolean("broadcasts.minecraft_to_minecraft.player.chat", false);
@@ -23,14 +23,16 @@ record PlayerChatRoute(String key, String discordId, boolean relay, boolean sour
 		}
 		return create(source, DiscordManager.playerChatChannelId(), destinations,
 				ConfigManager.getBoolean("account_linking.mention_notifications.enable", false)
-						&& ConfigManager.getBoolean("account_linking.mention_notifications.source_player_chat", false));
+						&& ConfigManager.getBoolean("account_linking.mention_notifications.source_player_chat", false),
+				ConfigManager.getBoolean("broadcasts.standard_chat_filters_are_preferences", false));
 	}
 
-	static PlayerChatRoute create(String source, String discordId, List<String> destinations, boolean alerts) {
+	static PlayerChatRoute create(String source, String discordId, List<String> destinations, boolean alerts, boolean personalFilters) {
 		StringBuilder key = new StringBuilder(source.length() + ":" + source + "/" + discordId + "/");
+		key.append(personalFilters).append('/');
 		destinations.stream().sorted().forEach(name -> key.append(name.length()).append(':').append(name));
 		return new PlayerChatRoute(UUID.nameUUIDFromBytes(key.toString().getBytes(StandardCharsets.UTF_8)).toString(),
-				discordId, !destinations.isEmpty(), alerts);
+				discordId, !destinations.isEmpty(), alerts, personalFilters);
 	}
 
 	boolean publish() {

@@ -32,6 +32,10 @@ discord:
     - "users"
 
 broadcasts:
+  # Only enable if the STANDARD public player loop omits recipients solely because of
+  # personal ignore/mute preferences. Leave false for permission, proximity or unknown filters.
+  # This cannot opt a cancelled broadcast, filtered text or a diverted channel into the bridge.
+  standard_chat_filters_are_preferences: false
   discord_to_minecraft: # true or false
     chat: true
     reaction: true

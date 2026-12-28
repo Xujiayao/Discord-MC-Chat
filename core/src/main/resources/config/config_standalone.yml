@@ -47,6 +47,10 @@ discord:
     - "users"
 
 broadcasts:
+  # Applies to every source server. Enable only if omissions from the STANDARD public player
+  # loop are exclusively personal ignore/mute preferences on all of them, never access restrictions.
+  # This cannot opt a cancelled broadcast, filtered text or a diverted channel into the bridge.
+  standard_chat_filters_are_preferences: false
   discord_to_minecraft: # true or false
     chat: true
     reaction: true

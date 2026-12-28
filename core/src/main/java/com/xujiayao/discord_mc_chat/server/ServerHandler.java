@@ -312,7 +312,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 						boolean consoleForwardingEnabled = isConsoleForwardingEnabledForClient(clientName);
 						ctx.writeAndFlush(new LoginSuccessPacket(
 								ConfigManager.getString("language"),
-								chatRoute.key(), chatRoute.publish(), chatRoute.sourceAlerts(), RenderProfiles.current(),
+								chatRoute.key(), chatRoute.publish(), chatRoute.sourceAlerts(), chatRoute.personalFilters(), RenderProfiles.current(),
 								consoleForwardingEnabled,
 								ConfigManager.getBoolean("account_linking.require_linking.enable", false),
 								ConfigManager.getString("account_linking.require_linking.unlinked_player_action", "none")
