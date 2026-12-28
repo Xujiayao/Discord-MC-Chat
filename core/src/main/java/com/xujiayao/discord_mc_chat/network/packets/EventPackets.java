@@ -80,7 +80,6 @@ public final class EventPackets {
 			SERVER_STOPPING,
 			PLAYER_JOIN,
 			PLAYER_QUIT,
-			PLAYER_CHAT,
 			PLAYER_COMMAND,
 			PLAYER_DIE,
 			PLAYER_ADVANCEMENT,

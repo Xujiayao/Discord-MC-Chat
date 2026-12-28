@@ -13,6 +13,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.level.GameType;
 
+import java.util.UUID;
+
 /**
  * @author Xujiayao
  */
@@ -45,6 +47,8 @@ public final class MinecraftEvents {
 	}
 
 	public record PlayerChat(
+			UUID id,
+			String route,
 			PlayerChatMessage playerChatMessage,
 			ServerPlayer serverPlayer
 	) {

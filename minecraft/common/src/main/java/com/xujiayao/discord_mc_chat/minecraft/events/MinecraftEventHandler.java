@@ -4,7 +4,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import com.mojang.brigadier.suggestion.Suggestion;
 import com.mojang.brigadier.suggestion.Suggestions;
-import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.serialization.JsonOps;
 import com.xujiayao.discord_mc_chat.Constants;
@@ -15,12 +14,14 @@ import com.xujiayao.discord_mc_chat.config.I18nManager;
 import com.xujiayao.discord_mc_chat.config.ModeManager;
 import com.xujiayao.discord_mc_chat.events.CoreEvents;
 import com.xujiayao.discord_mc_chat.events.EventManager;
+import com.xujiayao.discord_mc_chat.minecraft.chat.ChatAttempt;
 import com.xujiayao.discord_mc_chat.minecraft.commands.MinecraftCommands;
 import com.xujiayao.discord_mc_chat.minecraft.linking.LoginGate;
 import com.xujiayao.discord_mc_chat.minecraft.linking.PlayerFreezeManager;
 import com.xujiayao.discord_mc_chat.minecraft.translations.TranslationManager;
 import com.xujiayao.discord_mc_chat.network.NetworkManager;
 import com.xujiayao.discord_mc_chat.network.message.TextSegment;
+import com.xujiayao.discord_mc_chat.network.packets.ChatPackets;
 import com.xujiayao.discord_mc_chat.network.packets.CommandPackets.Info.ResponsePacket;
 import com.xujiayao.discord_mc_chat.network.packets.CommandPackets.Link.RequestPacket;
 import com.xujiayao.discord_mc_chat.network.packets.EventPackets.MinecraftEventPacket;
@@ -211,6 +212,7 @@ public final class MinecraftEventHandler {
 		});
 
 		EventManager.register(MinecraftEvents.ServerStopped.class, _ -> {
+			ChatAttempt.clearNotices();
 			// Nothing is held in place once the server is gone
 			PlayerFreezeManager.clear();
 
@@ -292,14 +294,18 @@ public final class MinecraftEventHandler {
 		});
 
 		EventManager.register(MinecraftEvents.PlayerChat.class, event -> {
-			Map<String, String> placeholders = Map.of(
-					"player_uuid", event.serverPlayer().getStringUUID(),
-					"player_name", event.serverPlayer().getName().getString(),
-					"display_name", event.serverPlayer().getDisplayName().getString(),
-					"player_textures", playerAvatarIdentifier(event.serverPlayer()),
-					"message", TranslationManager.get(event.playerChatMessage().decoratedContent())
-			);
-			NetworkManager.sendPacketToServer(new MinecraftEventPacket(MinecraftEventPacket.MessageType.PLAYER_CHAT, placeholders));
+			var player = event.serverPlayer();
+			String content = TranslationManager.get(event.playerChatMessage().decoratedContent());
+			if (content.isBlank()) return;
+			NetworkManager.sendPacketToServer(new ChatPackets.PublicPlayerChat(event.id(), event.route(), player.getUUID(),
+					player.getName().getString(), player.getDisplayName().getString(), playerAvatarIdentifier(player), content));
+		});
+
+		EventManager.register(ChatPackets.SourceMentionNotice.class, notice -> {
+			var server = serverInstance;
+			if (server == null) return;
+			server.execute(() -> ChatAttempt.notifyVisible(notice, player -> sendMentionNotification(player,
+					Component.literal(notice.text).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD), notice.style)));
 		});
 
 		EventManager.register(MinecraftEvents.PlayerCommand.class, event -> {
