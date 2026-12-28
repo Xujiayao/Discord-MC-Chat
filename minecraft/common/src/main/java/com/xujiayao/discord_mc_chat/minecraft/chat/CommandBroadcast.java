@@ -68,23 +68,26 @@ public final class CommandBroadcast {
 	}
 
 	public static void finishMessage(CommandSourceStack source, Collection<ServerPlayer> targets, PlayerChatMessage message) {
-		CommandBroadcast current = CURRENT.orElse(null);
-		if (current == null || current.type != ChatType.MSG_COMMAND_INCOMING) return;
+		if (!CURRENT.isBound()) return;
+		CommandBroadcast current = CURRENT.get();
+		if (current.type != ChatType.MSG_COMMAND_INCOMING) return;
 		current.invalid |= current.completed || current.entered || current.original != message || current.source != source
 				|| !coversAll(targets, source.getServer().getPlayerList().getPlayers());
 		current.completed = true;
 	}
 
 	public static void enter(PlayerChatMessage message, CommandSourceStack source, ChatType.Bound bound) {
-		CommandBroadcast current = CURRENT.orElse(null);
-		if (current == null) return;
-		current.invalid |= current.entered || current.original != message || current.source != source || !bound.chatType().is(current.type);
+		if (!CURRENT.isBound()) return;
+		CommandBroadcast current = CURRENT.get();
+		current.invalid |= current.type == ChatType.MSG_COMMAND_INCOMING || current.entered
+				|| current.original != message || current.source != source || !bound.chatType().is(current.type);
 		current.entered = true;
 	}
 
 	public static void finish(PlayerChatMessage message, ServerPlayer sender, ChatType.Bound bound) {
-		CommandBroadcast current = CURRENT.orElse(null);
-		if (current == null || !current.entered) return;
+		if (!CURRENT.isBound()) return;
+		CommandBroadcast current = CURRENT.get();
+		if (!current.entered) return;
 		current.invalid |= current.completed || current.original != message || current.source.getPlayer() != sender || !bound.chatType().is(current.type);
 		current.completed = true;
 	}

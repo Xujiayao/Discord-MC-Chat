@@ -54,13 +54,11 @@ public final class TellRawBroadcast {
 	}
 
 	public static void resolvingFor(Entity target) {
-		TellRawBroadcast current = CURRENT.orElse(null);
-		if (current != null) current.begin(target instanceof ServerPlayer player ? player.getUUID() : null);
+		if (CURRENT.isBound()) CURRENT.get().begin(target instanceof ServerPlayer player ? player.getUUID() : null);
 	}
 
 	public static void sending(Component resolved) {
-		TellRawBroadcast current = CURRENT.orElse(null);
-		if (current != null) current.accept(resolved);
+		if (CURRENT.isBound()) CURRENT.get().accept(resolved);
 	}
 
 	void begin(UUID player) {
