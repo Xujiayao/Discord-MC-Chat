@@ -86,12 +86,16 @@ final class BodyLayout {
 	 */
 	boolean endsWithBody(BodyLayout body, BodyLayout sender, UUID author) {
 		int offset = parts.size() - body.parts.size();
-		if (offset <= 0) return false;
+		if (offset <= 0 || !hasSenderBefore(offset, sender, author)) return false;
 		for (int i = 0; i < body.parts.size(); i++) {
 			Part slot = parts.get(offset + i);
 			Part observed = body.parts.get(i);
 			if (slot.contents != observed.contents || slot.locked != observed.locked) return false;
 		}
+		return true;
+	}
+
+	private boolean hasSenderBefore(int offset, BodyLayout sender, UUID author) {
 		for (int i = 0; i < offset; i++) {
 			if (author.equals(parts.get(i).entity)) return true;
 		}
@@ -109,20 +113,23 @@ final class BodyLayout {
 	 * may recolor and reconstruct literals; only whole consecutive parts count, never a substring of a
 	 * player name, hover text, translated argument, etc. This looser check is NOT used for editing.
 	 */
-	boolean containsBody(BodyLayout expected, UUID author) {
+	boolean containsBody(BodyLayout expected, UUID author, BodyLayout sender) {
 		if (expected == null) return false;
 		for (int start = 0; start <= parts.size() - expected.parts.size(); start++) {
 			boolean match = true;
 			for (int j = 0; j < expected.parts.size(); j++) {
 				Part actual = parts.get(start + j);
 				Part wanted = expected.parts.get(j);
-				if (author.equals(actual.entity) && !author.equals(wanted.entity)
-						|| actual.contents != wanted.contents && (actual.literal == null || !actual.literal.equals(wanted.literal))) {
+				if ((author.equals(actual.entity) && !author.equals(wanted.entity))
+						|| (sender != null && sender.positions.containsKey(actual.contents))
+						|| (actual.contents != wanted.contents && (actual.literal == null || !actual.literal.equals(wanted.literal)))) {
 					match = false;
 					break;
 				}
 			}
-			if (match) return true;
+			// An isolated word in a heading is not a body. A suffix can survive color stripping;
+			// for an interior occurrence we also need the author's actual component before it.
+			if (match && (start + expected.parts.size() == parts.size() || hasSenderBefore(start, sender, author))) return true;
 		}
 		return false;
 	}

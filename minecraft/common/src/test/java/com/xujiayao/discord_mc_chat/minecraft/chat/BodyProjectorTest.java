@@ -200,6 +200,19 @@ class BodyProjectorTest {
 	}
 
 	@Test
+	void aNameOrHeaderAloneIsNotEvidenceOfDeliveryEvenWithParsingDisabled() {
+		var view = new BodyProjector(LocalRenderProfile.plain(0));
+		var name = Component.literal("Alice");
+		var original = input(Component.literal("Alice"));
+		view.sender(name);
+		assertSame(original, view.display(original));
+		assertFalse(view.isVisible(original, bind("%s", Component.literal("[T] ").append(name.copy()))));
+		assertFalse(view.isVisible(original, bind("%s", Component.literal("[heading] ").append(original.decoratedContent()).append(" / hidden"))));
+		assertFalse(view.isVisible(original.withUnsignedContent(name.copy().append(" / hidden")), bind("chat.type.text", name)));
+		assertTrue(view.isVisible(original, bind("%s", name.copy().append(": ").append(original.decoratedContent()))));
+	}
+
+	@Test
 	void visibilityVetoRejectsEmptyAndReplacedBodiesNotMerelyRecoloring() {
 		var view = projector();
 		var original = input(Component.literal(RAW));

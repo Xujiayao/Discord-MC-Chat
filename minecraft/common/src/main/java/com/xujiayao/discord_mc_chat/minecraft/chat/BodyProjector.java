@@ -32,7 +32,7 @@ public final class BodyProjector {
 
 	/** Capture only the existing player display component, not a guessed name or its string form. */
 	public void sender(Component displayName) {
-		if (profile.enabled()) sender = inspect(displayName);
+		sender = inspect(displayName);
 	}
 
 	public void observe(Component decorated) {
@@ -102,11 +102,14 @@ public final class BodyProjector {
 			Parameter slot = singleSlot(chat);
 			if (slot == Parameter.SENDER) {
 				BodyLayout line = inspect(bound.name());
-				return line != null && line.containsBody(approved, author);
+				return line != null && line.containsBody(approved, author, sender);
 			}
-			if (slot != Parameter.CONTENT && !chat.equals(ChatType.DEFAULT_CHAT_DECORATION)) return false;
 			BodyLayout target = inspect(outgoing.decoratedContent());
-			return target != null && (target.containsBody(displayed, author) || target.containsBody(approved, author));
+			if (target == null) return false;
+			if (chat.equals(ChatType.DEFAULT_CHAT_DECORATION)) {
+				return target.agreesWith(displayed) || target.agreesWith(approved);
+			}
+			return slot == Parameter.CONTENT && (target.containsBody(displayed, author, sender) || target.containsBody(approved, author, sender));
 		} catch (RuntimeException ignored) {
 			return false;
 		}
