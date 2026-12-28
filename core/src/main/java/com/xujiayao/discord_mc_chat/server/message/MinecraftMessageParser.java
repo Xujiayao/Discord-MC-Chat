@@ -16,9 +16,11 @@ import tools.jackson.databind.JsonNode;
 
 import java.awt.Color;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -138,7 +140,8 @@ public final class MinecraftMessageParser {
 
 		boolean parseDiscordMentions = ConfigManager.getBoolean("message_parsing.minecraft_to_discord.mentions");
 		boolean parseDiscordCustomEmojis = ConfigManager.getBoolean("message_parsing.minecraft_to_discord.custom_emojis");
-		String discordContent = parseForDiscord(source, context, parseDiscordMentions, parseDiscordCustomEmojis);
+		List<ChatLinks.Span> links = ChatLinks.scan(source);
+		String discordContent = parseForDiscord(source, links, context, parseDiscordMentions, parseDiscordCustomEmojis);
 
 		boolean parseMentions = parseForMinecraft && ConfigManager.getBoolean("message_parsing.minecraft_to_minecraft.mentions");
 		boolean parseCustomEmojis = parseForMinecraft && ConfigManager.getBoolean("message_parsing.minecraft_to_minecraft.custom_emojis");
@@ -148,13 +151,14 @@ public final class MinecraftMessageParser {
 		boolean parseTimestamps = parseForMinecraft && ConfigManager.getBoolean("message_parsing.minecraft_to_minecraft.timestamps");
 
 		List<TextSegment> segments = parseForMinecraft
-				? parseForMinecraft(source, context, parseMentions, parseCustomEmojis, parseUnicodeEmojis, parseMarkdown, parseHyperlinks, parseTimestamps)
+				? parseForMinecraft(source, links, context, parseMentions, parseCustomEmojis, parseUnicodeEmojis, parseMarkdown, parseHyperlinks, parseTimestamps)
 				: List.of(new TextSegment(source));
 
 		return new ParsedMessage(discordContent, segments, context.mentionedPlayerUuids, context.mentionEveryone);
 	}
 
 	private static String parseForDiscord(String raw,
+	                                      List<ChatLinks.Span> links,
 	                                      MentionContext context,
 	                                      boolean parseMentions,
 	                                      boolean parseCustomEmojis) {
@@ -162,6 +166,18 @@ public final class MinecraftMessageParser {
 			return raw;
 		}
 
+		if (links.isEmpty()) return discordText(raw, context, parseMentions, parseCustomEmojis);
+		StringBuilder result = new StringBuilder(raw.length());
+		int pos = 0;
+		for (ChatLinks.Span link : links) {
+			result.append(discordText(raw.substring(pos, link.start()), context, parseMentions, parseCustomEmojis));
+			result.append(raw, link.start(), link.end());
+			pos = link.end();
+		}
+		return result.append(discordText(raw.substring(pos), context, parseMentions, parseCustomEmojis)).toString();
+	}
+
+	private static String discordText(String raw, MentionContext context, boolean parseMentions, boolean parseCustomEmojis) {
 		String out = parseMentions ? convertMentionsForDiscord(raw, context) : raw;
 		if (!parseCustomEmojis) {
 			return out;
@@ -189,6 +205,7 @@ public final class MinecraftMessageParser {
 	}
 
 	private static List<TextSegment> parseForMinecraft(String raw,
+	                                                   List<ChatLinks.Span> links,
 	                                                   MentionContext context,
 	                                                   boolean parseMentions,
 	                                                   boolean parseCustomEmojis,
@@ -196,26 +213,24 @@ public final class MinecraftMessageParser {
 	                                                   boolean parseMarkdown,
 	                                                   boolean parseHyperlinks,
 	                                                   boolean parseTimestamps) {
-		List<TextSegment> segments = parseMarkdown ? parseMarkdownSegments(raw) : List.of(new TextSegment(raw));
-
-		if (parseMentions) {
-			segments = splitSegmentsByMentions(segments, context);
+		// The address and its label are opaque even when automatic links are disabled. Keep this
+		// metadata out of TextSegment: it is only relevant during this parse, not part of the wire format.
+		Map<TextSegment, ChatLinks.Span> protectedSpans = new IdentityHashMap<>();
+		List<TextSegment> out = new ArrayList<>();
+		for (TextSegment segment : parseMarkdownSegments(raw, links, protectedSpans, parseMarkdown)) {
+			ChatLinks.Span link = protectedSpans.get(segment);
+			if (link != null) {
+				out.add(!parseHyperlinks || link.target() == null ? segment : MessageParserCommon.buildLinkSegment(
+						segment, link.label(), link.target(), I18nManager.getDmccTranslation("discord.message_parser.click_to_open_link")));
+				continue;
+			}
+			List<TextSegment> segments = parseMentions ? splitSegmentByMention(segment, context) : List.of(segment);
+			if (parseTimestamps) segments = MessageParserCommon.splitSegmentsByTimestamp(segments);
+			if (parseCustomEmojis) segments = splitSegmentsByCustomEmoji(segments, context);
+			if (parseUnicodeEmojis) segments = MessageParserCommon.splitSegmentsByUnicodeEmoji(segments);
+			out.addAll(segments);
 		}
-		if (parseTimestamps) {
-			segments = MessageParserCommon.splitSegmentsByTimestamp(segments);
-		}
-		if (parseHyperlinks) {
-			segments = MessageParserCommon.splitSegmentsByMarkdownLink(segments);
-			segments = MessageParserCommon.splitSegmentsByBareUrl(segments);
-		}
-		if (parseCustomEmojis) {
-			segments = splitSegmentsByCustomEmoji(segments, context);
-		}
-		if (parseUnicodeEmojis) {
-			segments = MessageParserCommon.splitSegmentsByUnicodeEmoji(segments);
-		}
-
-		return segments;
+		return out;
 	}
 
 	/**
@@ -315,7 +330,8 @@ public final class MinecraftMessageParser {
 		context.mentionAliasesByFirstChar = aliasesByFirstChar;
 	}
 
-	private static List<TextSegment> parseMarkdownSegments(String raw) {
+	private static List<TextSegment> parseMarkdownSegments(String raw, List<ChatLinks.Span> links,
+	                                                     Map<TextSegment, ChatLinks.Span> protectedSpans, boolean markdown) {
 		if (raw.isEmpty()) {
 			return List.of(new TextSegment(""));
 		}
@@ -323,17 +339,16 @@ public final class MinecraftMessageParser {
 		List<TextSegment> out = new ArrayList<>();
 		MarkdownState state = new MarkdownState();
 		int start = 0;
+		int nextLink = 0;
 		while (start < raw.length()) {
 			int newline = raw.indexOf('\n', start);
 			int lineEnd = newline >= 0 ? newline : raw.length();
 			String line = raw.substring(start, lineEnd);
 
-			MarkdownState lineState = state.copy();
-
-			List<TextSegment> lineSegments = parseMarkdownLine(line, lineState);
-			out.addAll(applyLineMarkdownDecorations(line, lineSegments));
-
-			state = lineState;
+			int firstLink = nextLink;
+			while (nextLink < links.size() && links.get(nextLink).start() < lineEnd) nextLink++;
+			List<TextSegment> lineSegments = parseMarkdownLine(line, state, start, links.subList(firstLink, nextLink), protectedSpans, markdown);
+			out.addAll(markdown ? applyLineMarkdownDecorations(line, lineSegments) : lineSegments);
 
 			if (newline < 0) {
 				break;
@@ -344,20 +359,42 @@ public final class MinecraftMessageParser {
 		return out;
 	}
 
-	private static List<TextSegment> parseMarkdownLine(String raw, MarkdownState state) {
+	private static List<TextSegment> parseMarkdownLine(String raw, MarkdownState state, int offset,
+	                                                List<ChatLinks.Span> links, Map<TextSegment, ChatLinks.Span> protectedSpans,
+	                                                boolean markdown) {
+		if (!markdown && links.isEmpty()) return List.of(new TextSegment(raw));
 		List<TextSegment> out = new ArrayList<>();
 		StringBuilder plain = new StringBuilder();
-		ClosingDelimiterLookup closingDelimiters = new ClosingDelimiterLookup(raw);
+		// Look for closing delimiters across whole links, never *inside* their destinations.
+		String syntax = raw;
+		if (markdown && (!links.isEmpty() || raw.indexOf('_') >= 0)) {
+			char[] masked = raw.toCharArray();
+			for (var link : links) Arrays.fill(masked, link.start() - offset, link.end() - offset, ' ');
+			Matcher aliases = DISCORD_ALIAS_EMOJI_PATTERN.matcher(raw);
+			while (aliases.find()) Arrays.fill(masked, aliases.start(), aliases.end(), ' ');
+			syntax = new String(masked);
+		}
+		ClosingDelimiterLookup closingDelimiters = new ClosingDelimiterLookup(syntax);
 
 		int i = 0;
+		int next = 0;
 		while (i < raw.length()) {
+			if (next < links.size() && links.get(next).start() == offset + i) {
+				appendStyled(out, plain, state);
+				ChatLinks.Span link = links.get(next++);
+				plain.append(raw, i, link.end() - offset);
+				appendStyled(out, plain, state);
+				protectedSpans.put(out.getLast(), link);
+				i = link.end() - offset;
+				continue;
+			}
+			if (!markdown) {
+				plain.append(raw.charAt(i++));
+				continue;
+			}
 			boolean matched = false;
 			for (String delimiter : MARKDOWN_DELIMITERS) {
-				if (!raw.startsWith(delimiter, i)) {
-					continue;
-				}
-				if (MessageParserCommon.isUnderscoreDelimiter(delimiter)
-						&& MessageParserCommon.isInsideDiscordAliasEmoji(raw, i, DISCORD_ALIAS_EMOJI_PATTERN)) {
+				if (!syntax.startsWith(delimiter, i)) {
 					continue;
 				}
 				if (!shouldConsumeDelimiter(state, delimiter, i, closingDelimiters)) {
@@ -409,18 +446,6 @@ public final class MinecraftMessageParser {
 			}
 		}
 		return lineSegments;
-	}
-
-	private static List<TextSegment> splitSegmentsByMentions(List<TextSegment> segments, MentionContext context) {
-		List<TextSegment> out = new ArrayList<>();
-		for (TextSegment segment : segments) {
-			if (segment.text == null || segment.text.isEmpty() || segment.clickUrl != null) {
-				out.add(segment);
-				continue;
-			}
-			out.addAll(splitSegmentByMention(segment, context));
-		}
-		return out;
 	}
 
 	private static List<TextSegment> splitSegmentByMention(TextSegment segment, MentionContext context) {

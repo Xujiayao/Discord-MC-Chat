@@ -106,11 +106,15 @@ final class MessageParserCommon {
 	}
 
 	private static TextSegment buildLinkSegment(TextSegment source, String text, String url) {
+		return buildLinkSegment(source, text, url, I18nManager.getDmccTranslation("discord.message_parser.click_to_open_link"));
+	}
+
+	static TextSegment buildLinkSegment(TextSegment source, String text, String url, String hover) {
 		TextSegment link = TextSegmentUtils.copySegment(source, text);
 		link.clickUrl = url;
 		link.underlined = true;
 		link.color = URL_COLOR;
-		link.hoverText = I18nManager.getDmccTranslation("discord.message_parser.click_to_open_link");
+		link.hoverText = hover.isBlank() ? null : hover;
 		return link;
 	}
 
