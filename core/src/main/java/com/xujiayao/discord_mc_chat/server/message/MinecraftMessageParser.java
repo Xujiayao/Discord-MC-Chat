@@ -2,10 +2,12 @@ package com.xujiayao.discord_mc_chat.server.message;
 
 import com.xujiayao.discord_mc_chat.config.ConfigManager;
 import com.xujiayao.discord_mc_chat.config.I18nManager;
+import com.xujiayao.discord_mc_chat.network.message.LocalRenderProfile;
 import com.xujiayao.discord_mc_chat.network.message.TextSegment;
 import com.xujiayao.discord_mc_chat.server.discord.DiscordManager;
 import com.xujiayao.discord_mc_chat.server.linking.LinkedAccountManager;
 import com.xujiayao.discord_mc_chat.server.message.MessageParserCommon.MarkdownState;
+import com.xujiayao.discord_mc_chat.server.message.MessageParserCommon.Timing;
 import com.xujiayao.discord_mc_chat.utils.TextSegmentUtils;
 import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.Role;
@@ -15,6 +17,8 @@ import net.fellbaum.jemoji.EmojiManager;
 import tools.jackson.databind.JsonNode;
 
 import java.awt.Color;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -65,11 +69,11 @@ public final class MinecraftMessageParser {
 	}
 
 	public static ParsedMessage parseUserMessage(String raw, boolean parseForMinecraft) {
-		return parse(raw, parseForMinecraft);
+		return parsePublicChat(raw, true, parseForMinecraft, false);
 	}
 
 	public static ParsedMessage parseSystemMessage(String raw, boolean parseForMinecraft) {
-		return parse(raw, parseForMinecraft);
+		return parsePublicChat(raw, true, parseForMinecraft, false);
 	}
 
 	public static ParsedMessage parseCommandMessage(String command) {
@@ -132,27 +136,41 @@ public final class MinecraftMessageParser {
 		);
 	}
 
-	private static ParsedMessage parse(String raw, boolean parseForMinecraft) {
+	/**
+	 * Render an already-authorized body. A notification request does not imply either a Discord
+	 * destination or permission to recolor the relay. The caller gates each recipient separately.
+	 */
+	public static ParsedMessage parsePublicChat(String raw, boolean discord, boolean relay, boolean notifySource) {
 		String source = raw == null ? "" : raw;
+		if (!discord && !relay && !notifySource) {
+			return new ParsedMessage(source, List.of(new TextSegment(source)), Set.of(), false);
+		}
 		// The mention and emoji tables are built lazily on first actual use, so a message without any
 		// '@' or ':alias:' never walks linked accounts, members, roles or emojis.
 		MentionContext context = new MentionContext();
 
-		boolean parseDiscordMentions = ConfigManager.getBoolean("message_parsing.minecraft_to_discord.mentions");
-		boolean parseDiscordCustomEmojis = ConfigManager.getBoolean("message_parsing.minecraft_to_discord.custom_emojis");
+		boolean parseDiscordMentions = discord && ConfigManager.getBoolean("message_parsing.minecraft_to_discord.mentions", false);
+		boolean parseDiscordCustomEmojis = discord && ConfigManager.getBoolean("message_parsing.minecraft_to_discord.custom_emojis", false);
 		List<ChatLinks.Span> links = ChatLinks.scan(source);
 		String discordContent = parseForDiscord(source, links, context, parseDiscordMentions, parseDiscordCustomEmojis);
 
-		boolean parseMentions = parseForMinecraft && ConfigManager.getBoolean("message_parsing.minecraft_to_minecraft.mentions");
-		boolean parseCustomEmojis = parseForMinecraft && ConfigManager.getBoolean("message_parsing.minecraft_to_minecraft.custom_emojis");
-		boolean parseUnicodeEmojis = parseForMinecraft && ConfigManager.getBoolean("message_parsing.minecraft_to_minecraft.unicode_emojis");
-		boolean parseMarkdown = parseForMinecraft && ConfigManager.getBoolean("message_parsing.minecraft_to_minecraft.markdown");
-		boolean parseHyperlinks = parseForMinecraft && ConfigManager.getBoolean("message_parsing.minecraft_to_minecraft.hyperlinks");
-		boolean parseTimestamps = parseForMinecraft && ConfigManager.getBoolean("message_parsing.minecraft_to_minecraft.timestamps");
-
-		List<TextSegment> segments = parseForMinecraft
-				? parseForMinecraft(source, links, context, parseMentions, parseCustomEmojis, parseUnicodeEmojis, parseMarkdown, parseHyperlinks, parseTimestamps)
-				: List.of(new TextSegment(source));
+		boolean mentions = relay && ConfigManager.getBoolean("message_parsing.minecraft_relay.mentions", false);
+		if (notifySource && !mentions) {
+			// Never run this scan on the display segments: they may contain injected names and labels.
+			int cursor = 0;
+			for (var link : links) {
+				context.collectTargets(source.substring(cursor, link.start()));
+				cursor = link.end();
+			}
+			context.collectTargets(source.substring(cursor));
+		}
+		List<TextSegment> segments = relay ? parseForMinecraft(source, links, context, new BodyOptions(
+				mentions, ConfigManager.getBoolean("message_parsing.minecraft_relay.custom_emojis", false),
+				ConfigManager.getBoolean("message_parsing.minecraft_relay.unicode_emojis", false),
+				ConfigManager.getBoolean("message_parsing.minecraft_relay.markdown", false),
+				ConfigManager.getBoolean("message_parsing.minecraft_relay.hyperlinks", false),
+				ConfigManager.getBoolean("message_parsing.minecraft_relay.timestamps", false) ? Timing.server() : null,
+				I18nManager.getDmccTranslation("discord.message_parser.click_to_open_link"))) : List.of(new TextSegment(source));
 
 		return new ParsedMessage(discordContent, segments, context.mentionedPlayerUuids, context.mentionEveryone);
 	}
@@ -204,30 +222,42 @@ public final class MinecraftMessageParser {
 		return rebuilt.toString();
 	}
 
-	private static List<TextSegment> parseForMinecraft(String raw,
-	                                                   List<ChatLinks.Span> links,
-	                                                   MentionContext context,
-	                                                   boolean parseMentions,
-	                                                   boolean parseCustomEmojis,
-	                                                   boolean parseUnicodeEmojis,
-	                                                   boolean parseMarkdown,
-	                                                   boolean parseHyperlinks,
-	                                                   boolean parseTimestamps) {
+	/** Render a display copy using just the supplied snapshot, without lookups or notification grants. */
+	public static List<TextSegment> parseLocal(String raw, LocalRenderProfile profile) {
+		return parseLocal(raw, profile, Instant.now().getEpochSecond());
+	}
+
+	public static List<TextSegment> parseLocal(String raw, LocalRenderProfile profile, long nowEpochSecond) {
+		String source = raw == null ? "" : raw;
+		if (!profile.enabled() || source.isEmpty()) return List.of(new TextSegment(source));
+		Timing timing = profile.timestamps() ? new Timing(Locale.forLanguageTag(profile.language().replace('_', '-')),
+				ZoneId.of(profile.zoneId()), nowEpochSecond, true) : null;
+		BodyOptions options = new BodyOptions(profile.mentions(), profile.customEmojis(), profile.unicodeEmojis(),
+				profile.markdown(), profile.hyperlinks(), timing, profile.linkHover());
+		return parseForMinecraft(source, ChatLinks.scan(source), new LocalDirectory(profile), options);
+	}
+
+	private record BodyOptions(boolean mentions, boolean customEmojis, boolean unicodeEmojis, boolean markdown,
+	                           boolean hyperlinks, Timing timing, String linkHover) {
+	}
+
+	private static List<TextSegment> parseForMinecraft(String raw, List<ChatLinks.Span> links,
+	                                                   BodyDirectory context, BodyOptions options) {
 		// The address and its label are opaque even when automatic links are disabled. Keep this
 		// metadata out of TextSegment: it is only relevant during this parse, not part of the wire format.
 		Map<TextSegment, ChatLinks.Span> protectedSpans = new IdentityHashMap<>();
 		List<TextSegment> out = new ArrayList<>();
-		for (TextSegment segment : parseMarkdownSegments(raw, links, protectedSpans, parseMarkdown)) {
+		for (TextSegment segment : parseMarkdownSegments(raw, links, protectedSpans, options.markdown())) {
 			ChatLinks.Span link = protectedSpans.get(segment);
 			if (link != null) {
-				out.add(!parseHyperlinks || link.target() == null ? segment : MessageParserCommon.buildLinkSegment(
-						segment, link.label(), link.target(), I18nManager.getDmccTranslation("discord.message_parser.click_to_open_link")));
+				out.add(!options.hyperlinks() || link.target() == null ? segment : MessageParserCommon.buildLinkSegment(
+						segment, link.label(), link.target(), options.linkHover()));
 				continue;
 			}
-			List<TextSegment> segments = parseMentions ? splitSegmentByMention(segment, context) : List.of(segment);
-			if (parseTimestamps) segments = MessageParserCommon.splitSegmentsByTimestamp(segments);
-			if (parseCustomEmojis) segments = splitSegmentsByCustomEmoji(segments, context);
-			if (parseUnicodeEmojis) segments = MessageParserCommon.splitSegmentsByUnicodeEmoji(segments);
+			List<TextSegment> segments = options.mentions() ? splitSegmentByMention(segment, context) : List.of(segment);
+			if (options.timing() != null) segments = MessageParserCommon.splitSegmentsByTimestamp(segments, options.timing());
+			if (options.customEmojis()) segments = splitSegmentsByCustomEmoji(segments, context);
+			if (options.unicodeEmojis()) segments = MessageParserCommon.splitSegmentsByUnicodeEmoji(segments);
 			out.addAll(segments);
 		}
 		return out;
@@ -448,14 +478,14 @@ public final class MinecraftMessageParser {
 		return lineSegments;
 	}
 
-	private static List<TextSegment> splitSegmentByMention(TextSegment segment, MentionContext context) {
+	private static List<TextSegment> splitSegmentByMention(TextSegment segment, BodyDirectory context) {
 		List<TextSegment> out = new ArrayList<>();
 		String text = segment.text;
 		int cursor = 0;
 		int i = 0;
 		while (i < text.length()) {
 			if (text.charAt(i) == '@' && isMentionStartBoundary(text, i)) {
-				MentionMatch match = findMentionMatch(text, i + 1, context);
+				MentionMatch match = context.match(text, i + 1);
 				if (match != null) {
 					if (i > cursor) {
 						out.add(TextSegmentUtils.copySegment(segment, text.substring(cursor, i)));
@@ -463,10 +493,7 @@ public final class MinecraftMessageParser {
 					TextSegment mention = TextSegmentUtils.copySegment(segment, "[@" + match.target.displayName + "]");
 					mention.color = match.target.color;
 					out.add(mention);
-					context.mentionedPlayerUuids.addAll(match.target.linkedMinecraftUuids);
-					if (match.target.type == MentionType.EVERYONE_HERE) {
-						context.mentionEveryone = true;
-					}
+					context.collect(match.target);
 
 					i = match.endExclusive;
 					cursor = i;
@@ -483,11 +510,11 @@ public final class MinecraftMessageParser {
 		return out;
 	}
 
-	private static List<TextSegment> splitSegmentsByCustomEmoji(List<TextSegment> segments, MentionContext context) {
+	private static List<TextSegment> splitSegmentsByCustomEmoji(List<TextSegment> segments, BodyDirectory context) {
 		return MessageParserCommon.splitSegments(segments, DISCORD_ALIAS_EMOJI_PATTERN, (segment, matcher) -> {
 			String aliasName = matcher.group(1).toLowerCase(Locale.ROOT);
 			// Same order as before: the custom emoji table first, the jemoji lookup only as fallback.
-			if (!context.customEmojiNames().containsKey(aliasName) && !context.hasJemojiAlias(":" + matcher.group(1) + ":")) {
+			if (!context.hasEmoji(aliasName, matcher.group())) {
 				return null;
 			}
 			TextSegment emoji = TextSegmentUtils.copySegment(segment, matcher.group());
@@ -761,7 +788,42 @@ public final class MinecraftMessageParser {
 	private record MentionMatch(MentionTarget target, int endExclusive) {
 	}
 
-	private static final class MentionContext {
+	private interface BodyDirectory {
+		MentionMatch match(String text, int start);
+
+		boolean hasEmoji(String name, String alias);
+
+		default void collect(MentionTarget target) {
+			// Display-only directories must not grant delivery or notification rights.
+		}
+	}
+
+	private record LocalDirectory(LocalRenderProfile profile) implements BodyDirectory {
+		@Override
+		public MentionMatch match(String text, int start) {
+			// The snapshot caps aliases at 100 UTF-16 code units. Look up possible word boundaries
+			// longest-first, rather than scanning/sorting the entire directory on the server thread.
+			for (int end = start + Math.min(text.length() - start, 100); end > start; end--) {
+				if (end < text.length() && isWordChar(text.charAt(end))) continue;
+				String key = text.substring(start, end).toLowerCase(Locale.ROOT);
+				if (key.equals("everyone") || key.equals("here")) {
+					return new MentionMatch(new MentionTarget(MentionType.EVERYONE_HERE, "", key, "yellow", List.of()), end);
+				}
+				var alias = profile.aliases().get(key);
+				if (alias != null) {
+					return new MentionMatch(new MentionTarget(MentionType.USER, "", alias.displayName(), alias.color(), List.of()), end);
+				}
+			}
+			return null;
+		}
+
+		@Override
+		public boolean hasEmoji(String name, String alias) {
+			return profile.emojis().contains(name) || !EmojiManager.getByDiscordAlias(alias).isEmpty();
+		}
+	}
+
+	private static final class MentionContext implements BodyDirectory {
 		private final Set<String> mentionedPlayerUuids = new HashSet<>();
 		private boolean mentionEveryone;
 
@@ -791,8 +853,31 @@ public final class MinecraftMessageParser {
 			return customEmojiByName;
 		}
 
-		private boolean hasJemojiAlias(String discordAlias) {
-			return jemojiAliasQueries.computeIfAbsent(discordAlias, alias -> !EmojiManager.getByDiscordAlias(alias).isEmpty());
+		@Override
+		public boolean hasEmoji(String name, String discordAlias) {
+			return customEmojiNames().containsKey(name)
+					|| jemojiAliasQueries.computeIfAbsent(discordAlias, alias -> !EmojiManager.getByDiscordAlias(alias).isEmpty());
+		}
+
+		@Override
+		public MentionMatch match(String text, int start) {
+			return findMentionMatch(text, start, this);
+		}
+
+		@Override
+		public void collect(MentionTarget target) {
+			mentionedPlayerUuids.addAll(target.linkedMinecraftUuids);
+			if (target.type == MentionType.EVERYONE_HERE) mentionEveryone = true;
+		}
+
+		void collectTargets(String text) {
+			for (int i = 0; i < text.length(); i++) {
+				if (text.charAt(i) != '@' || !isMentionStartBoundary(text, i)) continue;
+				var found = match(text, i + 1);
+				if (found == null) continue;
+				collect(found.target);
+				i = found.endExclusive - 1;
+			}
 		}
 	}
 }
