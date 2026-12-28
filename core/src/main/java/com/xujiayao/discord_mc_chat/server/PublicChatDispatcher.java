@@ -1,0 +1,95 @@
+package com.xujiayao.discord_mc_chat.server;
+
+import com.xujiayao.discord_mc_chat.config.ConfigManager;
+import com.xujiayao.discord_mc_chat.config.I18nManager;
+import com.xujiayao.discord_mc_chat.network.NetworkManager;
+import com.xujiayao.discord_mc_chat.network.packets.ChatPackets.PublicPlayerChat;
+import com.xujiayao.discord_mc_chat.network.packets.ChatPackets.SourceMentionNotice;
+import com.xujiayao.discord_mc_chat.network.packets.EventPackets.MinecraftRelayPacket;
+import com.xujiayao.discord_mc_chat.server.discord.DiscordManager;
+import com.xujiayao.discord_mc_chat.server.message.MinecraftMessageParser;
+import com.xujiayao.discord_mc_chat.utils.ExecutorServiceUtils;
+import io.netty.channel.Channel;
+
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+
+import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
+
+/** An ordered, bounded worker owned by one hub. No Discord lookups on the Netty event loop. */
+final class PublicChatDispatcher implements AutoCloseable {
+	private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
+			new ArrayBlockingQueue<>(2000), ExecutorServiceUtils.newThreadFactory("DMCC-PlayerChat"));
+	private final LinkedHashSet<Key> recent = new LinkedHashSet<>();
+	private record Key(String source, UUID id) {}
+
+	record Targets(boolean discord, boolean relay, boolean sourceNotice, boolean relayNotice) {
+		static Targets forEvent(PlayerChatRoute route, boolean replay, boolean relayMentions) {
+			return new Targets(!route.discordId().isEmpty(), route.relay(), !replay && route.sourceAlerts(),
+					!replay && route.relay() && relayMentions);
+		}
+	}
+
+	void submit(String source, Channel channel, PlayerChatRoute route, PublicPlayerChat chat) {
+		if (chat.id == null || chat.author == null || chat.body == null || chat.body.isBlank() || !route.key().equals(chat.route)) return;
+		if (!route.publish() && (!route.sourceAlerts() || chat.replay)) return;
+		try {
+			worker.execute(() -> {
+				if (!claim(source, chat.id)) return;
+				try {
+					deliver(source, channel, route, chat);
+				} catch (RuntimeException e) {
+					LOGGER.error(I18nManager.getDmccTranslation("server.network.packet_handler_failed", source, "PublicPlayerChat"), e);
+				}
+			});
+		} catch (RejectedExecutionException busy) {
+			LOGGER.warn(I18nManager.getDmccTranslation("server.network.chat_busy"));
+		}
+	}
+
+	// Called only on the ordered worker. IDs survive reconnects, but do not claim exactly-once network delivery.
+	boolean claim(String source, UUID id) {
+		if (!recent.add(new Key(source, id))) return false;
+		if (recent.size() > 8192) recent.removeFirst();
+		return true;
+	}
+
+	private void deliver(String source, Channel channel, PlayerChatRoute route, PublicPlayerChat chat) {
+		Targets targets = Targets.forEvent(route, chat.replay, ConfigManager.getBoolean("account_linking.mention_notifications.enable", false)
+				&& ConfigManager.getBoolean("message_parsing.minecraft_relay.mentions", false));
+		var parsed = MinecraftMessageParser.parsePublicChat(chat.body, targets.discord(), targets.relay(), targets.sourceNotice());
+		if (worker.isShutdown()) return;
+		boolean mentioned = parsed.mentionEveryone() || !parsed.mentionedPlayerUuids().isEmpty();
+		String style = ConfigManager.getString("account_linking.mention_notifications.style", "title");
+		if (targets.sourceNotice() && mentioned && channel.isActive()) {
+			channel.writeAndFlush(new SourceMentionNotice(chat.id, MinecraftMessageParser.getMentionNotificationText(chat.displayName),
+					style, parsed.mentionedPlayerUuids(), parsed.mentionEveryone()));
+		}
+		if (targets.relay()) {
+			var relay = new MinecraftRelayPacket(MinecraftMessageParser.buildUserMessageSegments(source, chat.displayName,
+					ServerHandler.resolveDisplayRoleColor(chat.author.toString()), parsed.minecraftSegments()));
+			if (targets.relayNotice() && mentioned) {
+				relay.mentionNotificationText = MinecraftMessageParser.getMentionNotificationText(chat.displayName);
+				relay.mentionNotificationStyle = style;
+				relay.mentionedPlayerUuids = List.copyOf(parsed.mentionedPlayerUuids());
+				relay.mentionEveryone = parsed.mentionEveryone();
+			}
+			if (!worker.isShutdown()) NetworkManager.broadcastToClientsExcept(relay, source);
+		}
+		if (targets.discord() && !worker.isShutdown()) {
+			DiscordManager.sendPublicPlayerChat(source, route.discordId(), Map.of(
+					"player_uuid", chat.author.toString(), "player_name", chat.playerName, "display_name", chat.displayName,
+					"player_textures", chat.textures, "server", source, "message", parsed.discordContent()));
+		}
+	}
+
+	@Override public void close() {
+		worker.shutdownNow();
+	}
+}

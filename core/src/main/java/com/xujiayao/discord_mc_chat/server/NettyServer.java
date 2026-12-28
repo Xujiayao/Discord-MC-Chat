@@ -38,6 +38,7 @@ final class NettyServer {
 	private final String sharedSecret;
 	private EventLoopGroup bossGroup;
 	private EventLoopGroup workerGroup;
+	final PublicChatDispatcher chat = new PublicChatDispatcher();
 
 	NettyServer(String host, int port, String sharedSecret) {
 		this.host = host;
@@ -99,6 +100,7 @@ final class NettyServer {
 	}
 
 	private void shutdownEventLoopGroups() {
+		chat.close();
 		RenderProfiles.stop();
 		EventLoopGroup worker = workerGroup;
 		EventLoopGroup boss = bossGroup;

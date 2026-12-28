@@ -147,6 +147,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 
 		if (authenticated) {
 			switch (packet) {
+				case ChatPackets.PublicPlayerChat p -> server.chat.submit(clientName, ctx.channel(), chatRoute, p);
 				case ConsoleLogBatchPacket p -> DiscordManager.sendConsoleForwardedBatchMessage(clientName, p.lines);
 				case MinecraftEventPacket p -> {
 					switch (p.type) {
@@ -580,7 +581,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 		}
 	}
 
-	private String resolveDisplayRoleColor(String playerUuid) {
+	static String resolveDisplayRoleColor(String playerUuid) {
 		if (!ConfigManager.getBoolean("account_linking.use_discord_role_color_for_mc_chats")) {
 			return "white";
 		}
