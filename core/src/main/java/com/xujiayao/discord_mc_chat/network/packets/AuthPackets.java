@@ -1,5 +1,9 @@
 package com.xujiayao.discord_mc_chat.network.packets;
 
+import com.xujiayao.discord_mc_chat.network.message.LocalRenderProfile;
+
+import java.io.Serial;
+
 /**
  * @author Xujiayao
  */
@@ -58,6 +62,8 @@ public final class AuthPackets {
 	 * Sent by client to initiate connection.
 	 */
 	public static final class HandshakePacket extends Packet {
+		@Serial private static final long serialVersionUID = 2L;
+		public final int chatProtocol;
 		/**
 		 * DMCC client/server name.
 		 */
@@ -72,6 +78,7 @@ public final class AuthPackets {
 		public final String minecraftVersion;
 
 		public HandshakePacket(String serverName, String dmccVersion, String minecraftVersion) {
+			this.chatProtocol = ChatPackets.PROTOCOL;
 			this.serverName = serverName;
 			this.dmccVersion = dmccVersion;
 			this.minecraftVersion = minecraftVersion;
@@ -82,14 +89,16 @@ public final class AuthPackets {
 	 * Sent by server to confirm authentication success.
 	 */
 	public static final class LoginSuccessPacket extends Packet {
+		@Serial private static final long serialVersionUID = 2L;
+		public final int chatProtocol;
+		public final String chatRoute;
+		public final boolean publishChat;
+		public final boolean notifySource;
+		public final LocalRenderProfile profile;
 		/**
 		 * Selected language code sent by server.
 		 */
 		public final String language;
-		/**
-		 * Whether Minecraft source messages should be overwritten.
-		 */
-		public final boolean overwriteMinecraftSourceMessages;
 		/**
 		 * Whether console forwarding is enabled.
 		 */
@@ -103,10 +112,15 @@ public final class AuthPackets {
 		 */
 		public final String unlinkedPlayerAction;
 
-		public LoginSuccessPacket(String language, boolean overwriteMinecraftSourceMessages, boolean consoleForwardingEnabled,
+		public LoginSuccessPacket(String language, String chatRoute, boolean publishChat, boolean notifySource,
+								  LocalRenderProfile profile, boolean consoleForwardingEnabled,
 								  boolean requireLinkingEnabled, String unlinkedPlayerAction) {
+			this.chatProtocol = ChatPackets.PROTOCOL;
+			this.chatRoute = chatRoute;
+			this.publishChat = publishChat;
+			this.notifySource = notifySource;
+			this.profile = profile;
 			this.language = language;
-			this.overwriteMinecraftSourceMessages = overwriteMinecraftSourceMessages;
 			this.consoleForwardingEnabled = consoleForwardingEnabled;
 			this.requireLinkingEnabled = requireLinkingEnabled;
 			this.unlinkedPlayerAction = unlinkedPlayerAction;

@@ -1,5 +1,6 @@
 package com.xujiayao.discord_mc_chat;
 
+import com.xujiayao.discord_mc_chat.client.ChatSession;
 import com.xujiayao.discord_mc_chat.client.ClientDMCC;
 import com.xujiayao.discord_mc_chat.commands.CommandManager;
 import com.xujiayao.discord_mc_chat.config.ConfigManager;
@@ -193,6 +194,7 @@ public final class DMCC {
 					clientInstance.shutdown();
 					clientInstance = null;
 				}
+				ChatSession.clear();
 				if (serverInstance != null) {
 					serverInstance.shutdown();
 					serverInstance = null;

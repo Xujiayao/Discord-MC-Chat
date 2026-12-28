@@ -16,6 +16,7 @@ import com.xujiayao.discord_mc_chat.network.packets.AuthPackets.ChallengePacket;
 import com.xujiayao.discord_mc_chat.network.packets.AuthPackets.DisconnectPacket;
 import com.xujiayao.discord_mc_chat.network.packets.AuthPackets.HandshakePacket;
 import com.xujiayao.discord_mc_chat.network.packets.AuthPackets.LoginSuccessPacket;
+import com.xujiayao.discord_mc_chat.network.packets.ChatPackets;
 import com.xujiayao.discord_mc_chat.network.packets.CommandPackets;
 import com.xujiayao.discord_mc_chat.network.packets.EventPackets.DiscordRelayPacket;
 import com.xujiayao.discord_mc_chat.network.packets.EventPackets.MinecraftRelayPacket;
@@ -106,15 +107,18 @@ final class ClientHandler extends SimpleChannelInboundHandler<Packet> {
 
 	@Override
 	public void channelActive(ChannelHandlerContext ctx) {
+		if (!client.onConnecting(ctx.channel())) {
+			ctx.close();
+			return;
+		}
 		ctx.writeAndFlush(new HandshakePacket(client.getServerName(), Constants.VERSION, EnvironmentUtils.getMinecraftVersion()));
 	}
 
 	@Override
 	public void channelInactive(ChannelHandlerContext ctx) {
+		ChatSession.disconnect(ctx.channel());
+		if (!PendingPacketQueue.onConnectionLost(ctx.channel())) return;
 		LOGGER.warn(I18nManager.getDmccTranslation("client.network.disconnected_generic"));
-
-		// Keep whatever is still buffered for the next connection.
-		PendingPacketQueue.onConnectionLost();
 
 		// Trigger reconnection if this was not an intentional stop AND the server didn't explicitly reject us
 		if (client.isRunning()) {
@@ -132,26 +136,41 @@ final class ClientHandler extends SimpleChannelInboundHandler<Packet> {
 
 	@Override
 	protected void channelRead0(ChannelHandlerContext ctx, Packet packet) {
+		if (!PendingPacketQueue.isCurrent(ctx.channel())) return;
 		switch (packet) {
 			case ChallengePacket p -> {
 				String hash = CryptUtils.sha256(p.salt + client.getSharedSecret());
 				ctx.writeAndFlush(new AuthResponsePacket(hash));
 			}
 			case LoginSuccessPacket p -> {
-				I18nManager.load(p.language);
-				Constants.OVERWRITE_MINECRAFT_SOURCE_MESSAGES.set(p.overwriteMinecraftSourceMessages);
+				if (p.chatProtocol != ChatPackets.PROTOCOL || p.chatRoute == null || p.chatRoute.isBlank()
+						|| p.profile == null || PendingPacketQueue.isReady(ctx.channel()) || !I18nManager.load(p.language)) {
+					allowReconnect = false;
+					initialLoginFuture.complete(false);
+					ctx.close();
+					return;
+				}
+				ChatSession.login(ctx.channel(), p.chatRoute, p.publishChat, p.notifySource, p.profile);
+				if (!PendingPacketQueue.onAuthenticated(ctx.channel(), p.chatRoute)) {
+					ChatSession.disconnect(ctx.channel());
+					ctx.close();
+					return;
+				}
 				Constants.REQUIRE_LINKING_ENABLED.set(p.requireLinkingEnabled);
 				// The value decides which packets a frozen player may still send, so keep it comparable
 				Constants.UNLINKED_PLAYER_ACTION.set(p.unlinkedPlayerAction != null ? p.unlinkedPlayerAction.trim().toLowerCase(Locale.ROOT) : "none");
 				ConsoleLogTailer.updateEnabled(p.consoleForwardingEnabled);
 				LOGGER.info(I18nManager.getDmccTranslation("client.network.connected"));
 
-				// The connection is authenticated now, so anything buffered while it was gone can be replayed.
-				PendingPacketQueue.onAuthenticated(ctx.channel());
-
 				if (!initialLoginFuture.isDone()) {
 					initialLoginFuture.complete(true);
 				}
+			}
+			case ChatPackets.ProfileUpdate p -> {
+				if (PendingPacketQueue.isReady(ctx.channel()) && p.profile != null) ChatSession.update(ctx.channel(), p.profile);
+			}
+			case ChatPackets.SourceMentionNotice p -> {
+				if (PendingPacketQueue.isReady(ctx.channel()) && ChatSession.current().notifySource()) EventManager.post(p);
 			}
 			case CommandPackets.Info.RequestPacket p -> {
 				CommandPackets.Info.ResponsePacket response = NetworkManager.createResponsePacket();
