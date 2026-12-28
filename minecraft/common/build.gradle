@@ -4,6 +4,12 @@
 // produces are loadable by Fabric and NeoForge alike.
 apply plugin: "net.fabricmc.fabric-loom"
 
+// Keep both production and test classpaths honest: using a client-only class must
+// fail at compile time, not on a player's dedicated server.
+loom {
+    serverOnlyMinecraftJar()
+}
+
 base {
     archivesName = "Discord-MC-Chat-minecraft-common"
 }
