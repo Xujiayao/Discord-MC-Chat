@@ -7,6 +7,7 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.contents.PlainTextContents;
+import net.minecraft.world.entity.EntityTypes;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -47,7 +48,8 @@ final class BodyLayout {
 		locked |= style.getClickEvent() != null || style.getHoverEvent() != null
 				|| style.getInsertion() != null || style.isObfuscated();
 		if (style.getHoverEvent() != null) {
-			entity = style.getHoverEvent() instanceof HoverEvent.ShowEntity show ? show.entity().uuid : null;
+			entity = style.getHoverEvent() instanceof HoverEvent.ShowEntity show && show.entity().type == EntityTypes.PLAYER
+					? show.entity().uuid : null;
 		}
 
 		ComponentContents contents = node.getContents();
