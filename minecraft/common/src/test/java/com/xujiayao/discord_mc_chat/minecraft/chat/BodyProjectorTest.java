@@ -214,6 +214,24 @@ class BodyProjectorTest {
 	}
 
 	@Test
+	void redoingATranslationCanKeepItsMeaningWithoutSharingTheSameObject() {
+		var sender = Component.literal("Alice");
+		var initial = Component.translatable("item.minecraft.diamond").append(" " + RAW);
+		var second = Component.translatable("item.minecraft.diamond").append(" " + RAW);
+		var view = projector();
+		view.sender(sender);
+		view.observe(second);
+		var original = input(initial);
+		assertSame(original, view.display(original));
+		var bound = bind("%s", sender.copy().append(": ").append(second));
+		assertTrue(view.isVisible(original, bound));
+		assertTrue(view.project(bound).name().getString().endsWith(DISPLAY));
+		assertTrue(initial.getString().endsWith(RAW));
+		var other = Component.translatable("item.minecraft.emerald").append(" " + RAW);
+		assertFalse(view.isVisible(original, bind("%s", sender.copy().append(other))));
+	}
+
+	@Test
 	void visibilityVetoRejectsEmptyAndReplacedBodiesNotMerelyRecoloring() {
 		var view = projector();
 		var original = input(Component.literal(RAW));

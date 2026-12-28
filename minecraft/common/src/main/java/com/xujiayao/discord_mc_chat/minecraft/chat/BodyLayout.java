@@ -7,12 +7,14 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.contents.PlainTextContents;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.entity.EntityTypes;
 
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -27,6 +29,22 @@ final class BodyLayout {
 	private static final int MAX_OUTPUT = 16384;
 
 	private record Part(ComponentContents contents, String literal, boolean locked, UUID entity) {
+		boolean sameContent(Part other) {
+			if (contents == other.contents) return true;
+			if (literal != null) return literal.equals(other.literal);
+			// A second decoration may recreate the same translation. Never flatten it or use it
+			// to locate an edit; accept only the same key, fallback and simple argument values.
+			if (!(contents instanceof TranslatableContents a) || !(other.contents instanceof TranslatableContents b)
+					|| !a.getKey().equals(b.getKey()) || !Objects.equals(a.getFallback(), b.getFallback())) return false;
+			Object[] left = a.getArgs(), right = b.getArgs();
+			if (left.length != right.length || left.length > 32) return false;
+			for (int i = 0; i < left.length; i++) {
+				if (left[i] == right[i]) continue;
+				if (!(left[i] instanceof String || left[i] instanceof Number || left[i] instanceof Boolean)
+						|| !left[i].equals(right[i])) return false;
+			}
+			return true;
+		}
 	}
 
 	private final List<Part> parts = new ArrayList<>();
@@ -74,7 +92,7 @@ final class BodyLayout {
 			Part a = parts.get(i);
 			Part b = approved.parts.get(i);
 			if (a.locked != b.locked) return false;
-			if (a.literal == null ? a.contents != b.contents : !a.literal.equals(b.literal)) return false;
+			if (!a.sameContent(b)) return false;
 		}
 		return true;
 	}
@@ -122,7 +140,7 @@ final class BodyLayout {
 				Part wanted = expected.parts.get(j);
 				if ((author.equals(actual.entity) && !author.equals(wanted.entity))
 						|| (sender != null && sender.positions.containsKey(actual.contents))
-						|| (actual.contents != wanted.contents && (actual.literal == null || !actual.literal.equals(wanted.literal)))) {
+						|| !actual.sameContent(wanted)) {
 					match = false;
 					break;
 				}
