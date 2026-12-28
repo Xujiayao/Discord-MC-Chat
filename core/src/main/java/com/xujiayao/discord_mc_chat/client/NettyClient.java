@@ -1,6 +1,7 @@
 package com.xujiayao.discord_mc_chat.client;
 
 import com.xujiayao.discord_mc_chat.config.I18nManager;
+import com.xujiayao.discord_mc_chat.network.packets.ChatPackets.PublicPlayerChat;
 import com.xujiayao.discord_mc_chat.network.packets.MiscPackets.LatencyPingPacket;
 import com.xujiayao.discord_mc_chat.network.packets.Packet;
 import com.xujiayao.discord_mc_chat.network.serialization.JavaSerializerDecoder;
@@ -147,6 +148,8 @@ final class NettyClient {
 	 * connection right now, in which case the caller decides whether to buffer or drop the packet.
 	 */
 	boolean trySend(Packet packet) {
+		// ClientDMCC falls back to the single ordered chat writer even on a live connection.
+		if (packet instanceof PublicPlayerChat) return false;
 		Channel currentChannel = channel;
 		if (!PendingPacketQueue.isReady(currentChannel) || !currentChannel.isWritable()) {
 			return false;

@@ -1,6 +1,7 @@
 package com.xujiayao.discord_mc_chat.client;
 
 import com.xujiayao.discord_mc_chat.config.I18nManager;
+import com.xujiayao.discord_mc_chat.network.packets.ChatPackets.PublicPlayerChat;
 import com.xujiayao.discord_mc_chat.network.packets.EventPackets.ConsoleLogBatchPacket;
 import com.xujiayao.discord_mc_chat.network.packets.EventPackets.MinecraftEventPacket;
 import com.xujiayao.discord_mc_chat.network.packets.Packet;
@@ -11,60 +12,40 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
- * Buffers relay packets that could not be written while the DMCC server was unreachable, and replays them in
- * order after the next successful login.
- * <p>
- * The buffer is static on purpose: {@code NettyClient} and {@code ClientHandler} are recreated by every
- * {@code /dmcc reload}, and surviving that recreation is the point of this class - the same reason
- * {@code ConsoleLogTailer} keeps its pending lines in a static field. Only packets that describe Minecraft
- * activity are buffered; requests, responses and handshake traffic must never be replayed late.
- * <p>
- * The replay writes one packet at a time and paces itself per batch, so catching up after an outage cannot
- * flood Discord's REST buckets. A write that fails is put back at the head of the buffer, which keeps the
- * replay in order.
+ * One bounded FIFO survives a reconnect or reload. Public chat always goes through it, even when
+ * connected: a new message must not overtake the replay. Other activity uses it only as a fallback.
+ * A write is not a remote receipt; retries preserve the original event ID and never ask for a ping.
  *
  * @author Xujiayao
  */
 public final class PendingPacketQueue {
-
-	// Upper bound for the buffer, so a long outage cannot exhaust the heap.
 	private static final int MAX_PENDING_PACKETS = 2000;
-	// Replay pacing: at most MAX_PACKETS_PER_BATCH packets every DRAIN_INTERVAL_MILLIS.
 	private static final int MAX_PACKETS_PER_BATCH = 5;
 	private static final long DRAIN_INTERVAL_MILLIS = 250;
-	// Queue-state warnings (buffered, queue full) are collapsed to at most one per interval.
+	private static final long LIVE_CHAT_NANOS = TimeUnit.SECONDS.toNanos(5);
 	private static final long WARN_INTERVAL_MILLIS = TimeUnit.SECONDS.toMillis(60);
+	private static final AtomicLong lastQueuedWarnMillis = new AtomicLong();
+	private static final AtomicLong lastDroppedWarnMillis = new AtomicLong();
+	private static final AtomicLong lastRouteWarnMillis = new AtomicLong();
 
+	// Guard transitions and the head (including any in-flight write) with the same monitor.
 	private static final Deque<Entry> queue = new ArrayDeque<>();
-	private static final AtomicLong lastQueuedWarnMillis = new AtomicLong(0);
-	private static final AtomicLong lastDroppedWarnMillis = new AtomicLong(0);
-	// A client generation changes on reload even when the destination is the same. The channel
-	// changes on every reconnect. Only an authenticated channel with a valid profile is ready.
 	private static long generation;
+	private static String identity = "";
+	private static String route; // Last confirmed route for this identity, retained while offline.
 	private static volatile Channel connecting;
-	private static String route;
-	// Guarded by queue: replay counters for the drain currently in progress.
-	private static int drainedSinceLogin;
-	private static long drainStartedAtMillis;
-	private static volatile Channel drainChannel;
-	private static volatile String identity = "";
+	private static volatile Writer writer;
 
-	private PendingPacketQueue() {
-	}
+	private PendingPacketQueue() {}
 
-	/**
-	 * Buffers a packet that could not be sent, so it can be replayed after the next successful login. Packets
-	 * that must not be replayed late are dropped with the usual warning instead.
-	 *
-	 * @param packet The packet that could not be sent.
-	 * @return {@code true} if the packet was buffered, {@code false} if it was dropped.
-	 */
+	/** Called while the network manager has no client, including the gap during a reload. */
 	public static boolean enqueue(Packet packet) {
 		synchronized (queue) {
 			return enqueue(packet, generation);
@@ -72,30 +53,35 @@ public final class PendingPacketQueue {
 	}
 
 	static boolean enqueue(Packet packet, long owner) {
-		// Losing a relay packet on a disconnect means losing a chat line, a join/quit notice or a console
-		// batch forever, so those are kept. Requests and responses carry a caller that is already timing out
-		// or a state that is stale by now, so they keep the old "drop and warn" behaviour.
-		if (!(packet instanceof MinecraftEventPacket) && !(packet instanceof ConsoleLogBatchPacket)) {
+		if (!(packet instanceof MinecraftEventPacket || packet instanceof ConsoleLogBatchPacket || packet instanceof PublicPlayerChat)) {
 			LOGGER.warn(I18nManager.getDmccTranslation("client.network.send_while_disconnected", packet.getClass().getSimpleName()));
 			return false;
 		}
 
 		synchronized (queue) {
 			if (owner != generation) return false;
+			if (packet instanceof PublicPlayerChat chat && (route == null || !route.equals(chat.route))) {
+				// Unlike startup events, chat can never be adopted by an as-yet unknown destination.
+				warnAtMostOncePerInterval(lastRouteWarnMillis, "client.pending_queue.discarded_route", 1);
+				return false;
+			}
 			if (queue.size() >= MAX_PENDING_PACKETS) {
 				queue.removeFirst();
 				warnAtMostOncePerInterval(lastDroppedWarnMillis, "client.pending_queue.dropped_full", MAX_PENDING_PACKETS);
 			}
-			queue.addLast(new Entry(packet));
-			warnAtMostOncePerInterval(lastQueuedWarnMillis, "client.pending_queue.queued", queue.size());
+			Writer current = writer;
+			boolean live = packet instanceof PublicPlayerChat chat && !chat.replay && current != null
+					&& current.channel.isActive() && current.channel.isWritable();
+			queue.addLast(new Entry(packet, live ? current.session : null, System.nanoTime()));
+			if (!live) warnAtMostOncePerInterval(lastQueuedWarnMillis, "client.pending_queue.queued", queue.size());
+			if (current != null) current.wake();
+			return true;
 		}
-
-		return true;
 	}
 
 	static boolean onConnecting(Channel channel, long owner) {
 		synchronized (queue) {
-			if (owner != generation || connecting != null || !channel.isActive()) return false;
+			if (owner != generation || identity.isBlank() || connecting != null || !channel.isActive()) return false;
 			connecting = channel;
 			return true;
 		}
@@ -106,227 +92,182 @@ public final class PendingPacketQueue {
 	}
 
 	static boolean isReady(Channel channel) {
-		return isCurrent(channel) && channel == drainChannel;
+		Writer current = writer;
+		return current != null && current.channel == channel && isCurrent(channel);
 	}
 
-	/** Only called once authentication and the rendering profile have both succeeded. */
+	/** Only called after authentication and validation of the render profile. */
 	static boolean onAuthenticated(Channel channel, String approvedRoute) {
 		synchronized (queue) {
 			if (!isCurrent(channel) || approvedRoute == null || approvedRoute.isBlank()) return false;
-			if (channel == drainChannel && approvedRoute.equals(route)) return true;
+			if (writer != null && approvedRoute.equals(route)) return true;
+			int before = queue.size();
+			queue.removeIf(e -> e.packet instanceof PublicPlayerChat chat && !approvedRoute.equals(chat.route));
+			if (before > queue.size()) {
+				LOGGER.warn(I18nManager.getDmccTranslation("client.pending_queue.discarded_route", before - queue.size()));
+			}
 			route = approvedRoute;
-			drainChannel = channel;
-			drainStartedAtMillis = System.currentTimeMillis();
+			writer = new Writer(channel);
+			writer.wake();
+			return true;
 		}
-
-		channel.eventLoop().execute(() -> drainBatch(channel, MAX_PACKETS_PER_BATCH));
-		return true;
 	}
 
-	/**
-	 * Marks the current connection as gone. The buffer itself is kept for the next connection.
-	 */
+	/** An old channel closing late must not invalidate the replacement or start another reconnect. */
 	static boolean onConnectionLost(Channel channel) {
 		synchronized (queue) {
-			if (channel != connecting) return false;
-			connecting = drainChannel = null;
+			if (channel == null || channel != connecting) return false;
+			connecting = null;
+			writer = null;
 			lastQueuedWarnMillis.set(0);
 			return true;
 		}
 	}
 
-	/**
-	 * Adopts the identity of the DMCC server this client is configured to talk to.
-	 * <p>
-	 * The first identity is not an address change: before it existed there was no other DMCC server that the
-	 * buffered packets could belong to, so the buffer is kept and replayed after login. A later change means
-	 * the client was pointed at a different DMCC server/name, and replaying the old events there would
-	 * misattribute them, so those packets are dropped and reported with their types.
-	 *
-	 * @param identityKey Stable identity of the destination DMCC server; {@code single_server} passes a
-	 *                    transport-independent key because its loopback port is ephemeral on every reload.
-	 */
+	/** Internal loopback uses a stable identity, not its ephemeral port. */
 	static long onClientIdentity(String identityKey) {
 		String next = identityKey == null ? "" : identityKey;
-		String previous;
-		int dropped = 0;
-		int kept = 0;
-		String summary = "";
-		long owner;
-
 		synchronized (queue) {
-			owner = ++generation;
-			connecting = drainChannel = null;
-			previous = identity;
-			if (next.equals(previous)) {
-				return owner;
-			}
-			identity = next;
-			route = null;
-
-			if (previous.isEmpty()) {
-				kept = queue.size();
-				if (kept > 0) {
-					summary = summarizeTypes();
+			generation++;
+			connecting = null;
+			writer = null;
+			if (!next.equals(identity)) {
+				if (!queue.isEmpty()) {
+					if (identity.isEmpty()) {
+						LOGGER.info(I18nManager.getDmccTranslation("client.pending_queue.kept_before_identity", queue.size(), summarizeTypes()));
+					} else {
+						LOGGER.warn(I18nManager.getDmccTranslation("client.pending_queue.discarded_identity_changed",
+								identity, next, queue.size(), summarizeTypes()));
+						queue.clear();
+					}
 				}
-			} else {
-				dropped = queue.size();
-				if (dropped > 0) {
-					summary = summarizeTypes();
-					queue.clear();
-					drainedSinceLogin = 0;
-					drainStartedAtMillis = 0;
-				}
+				identity = next;
+				route = null;
 			}
+			return generation;
 		}
-
-		if (kept > 0) {
-			LOGGER.info(I18nManager.getDmccTranslation("client.pending_queue.kept_before_identity", kept, summary));
-		} else if (dropped > 0) {
-			LOGGER.warn(I18nManager.getDmccTranslation("client.pending_queue.discarded_identity_changed",
-					previous, next, dropped, summary));
-		}
-		return owner;
 	}
 
-	/**
-	 * Summarizes the buffered packets by type for diagnostics. The caller must hold the queue monitor.
-	 */
 	private static String summarizeTypes() {
 		Map<String, Integer> counts = new LinkedHashMap<>();
 		for (Entry entry : queue) {
-			counts.merge(describePacket(entry.packet), 1, Integer::sum);
+			String type = switch (entry.packet) {
+				case MinecraftEventPacket event -> event.type.name();
+				case ConsoleLogBatchPacket ignored -> "CONSOLE_LOG";
+				default -> entry.packet.getClass().getSimpleName();
+			};
+			counts.merge(type, 1, Integer::sum);
 		}
-
 		StringBuilder summary = new StringBuilder();
 		counts.forEach((type, count) -> {
-			if (!summary.isEmpty()) {
-				summary.append(", ");
-			}
+			if (!summary.isEmpty()) summary.append(", ");
 			summary.append(type).append('×').append(count);
 		});
 		return summary.toString();
 	}
 
-	private static String describePacket(Packet packet) {
-		if (packet instanceof MinecraftEventPacket event) {
-			return event.type.name();
-		}
-		if (packet instanceof ConsoleLogBatchPacket) {
-			return "CONSOLE_LOG";
-		}
-		return packet.getClass().getSimpleName();
-	}
-
-	/**
-	 * Drops the buffer because the client is shutting down for good, not as part of a reload.
-	 */
 	static void discard(long owner) {
-		int dropped;
 		synchronized (queue) {
 			if (generation != owner) return;
 			generation++;
-			connecting = drainChannel = null;
+			connecting = null;
+			writer = null;
 			identity = "";
 			route = null;
-			dropped = clear();
-		}
-		if (dropped > 0) {
-			LOGGER.info(I18nManager.getDmccTranslation("client.pending_queue.discarded_shutdown", dropped));
-		}
-	}
-
-	private static int clear() {
-		synchronized (queue) {
-			int dropped = queue.size();
-			queue.clear();
-			drainedSinceLogin = 0;
-			drainStartedAtMillis = 0;
-			return dropped;
+			if (!queue.isEmpty()) {
+				LOGGER.info(I18nManager.getDmccTranslation("client.pending_queue.discarded_shutdown", queue.size()));
+				queue.clear();
+			}
 		}
 	}
 
-	private static void drainBatch(Channel channel, int remaining) {
-		// A reload or a reconnect replaces the channel, and the old drain must not touch the new one.
-		if (channel != drainChannel || !channel.isActive()) {
-			return;
+	// The token does not keep a disconnected Channel alive while the queue is offline.
+	private record Entry(Packet packet, Object session, long createdNanos) {}
+
+	private static final class Writer {
+		private final Channel channel;
+		private final Object session = new Object();
+		private boolean busy;
+		private int remaining;
+		private int replayed;
+		private long started;
+
+		Writer(Channel channel) {
+			this.channel = channel;
 		}
 
-		if (!channel.isWritable()) {
-			channel.eventLoop().schedule(() -> drainBatch(channel, remaining), DRAIN_INTERVAL_MILLIS, TimeUnit.MILLISECONDS);
-			return;
+		// All scheduling decisions happen under the queue monitor. Never run codecs under it.
+		void wake() {
+			if (busy || queue.isEmpty()) return;
+			busy = true;
+			started = System.currentTimeMillis();
+			replayed = 0;
+			remaining = MAX_PACKETS_PER_BATCH;
+			schedule(false);
 		}
 
-		if (remaining <= 0) {
-			// Batch budget spent: wait one interval before the next batch.
-			channel.eventLoop().schedule(() -> drainBatch(channel, MAX_PACKETS_PER_BATCH), DRAIN_INTERVAL_MILLIS, TimeUnit.MILLISECONDS);
-			return;
-		}
-
-		Entry entry = pollNext();
-		if (entry == null) {
-			finishDrain(channel);
-			return;
-		}
-
-		channel.writeAndFlush(entry.packet).addListener((ChannelFuture future) -> {
-			if (!future.isSuccess()) {
-				// Back to the head, so the packet stays in front of everything that is still waiting.
-				synchronized (queue) {
-					queue.addFirst(entry);
+		private void schedule(boolean delay) {
+			try {
+				if (delay) {
+					remaining = MAX_PACKETS_PER_BATCH;
+					channel.eventLoop().schedule(this::drain, DRAIN_INTERVAL_MILLIS, TimeUnit.MILLISECONDS);
+				} else {
+					channel.eventLoop().execute(this::drain);
 				}
-				LOGGER.warn(I18nManager.getDmccTranslation("client.pending_queue.send_failed",
-						future.cause() == null ? "" : future.cause().getMessage()));
-				channel.eventLoop().schedule(() -> drainBatch(channel, MAX_PACKETS_PER_BATCH), DRAIN_INTERVAL_MILLIS, TimeUnit.MILLISECONDS);
-				return;
+			} catch (RejectedExecutionException shuttingDown) {
+				busy = false; // The head remains available for the next authenticated channel.
 			}
+		}
 
+		private void drain() {
+			Entry head;
+			boolean replay;
 			synchronized (queue) {
-				drainedSinceLogin++;
+				if (writer != this || !channel.isActive()) return;
+				head = queue.peekFirst();
+				if (head == null) {
+					busy = false;
+					lastQueuedWarnMillis.set(0);
+					if (replayed > 0) {
+						LOGGER.info(I18nManager.getDmccTranslation("client.pending_queue.drained", replayed,
+								Math.max(0, System.currentTimeMillis() - started)));
+					}
+					return;
+				}
+				replay = head.session != session || System.nanoTime() - head.createdNanos >= LIVE_CHAT_NANOS;
+				if (!channel.isWritable() || (replay && remaining == 0)) {
+					schedule(true);
+					return;
+				}
 			}
-			drainBatch(channel, remaining - 1);
-		});
-	}
 
-	private static Entry pollNext() {
-		synchronized (queue) {
-			return queue.isEmpty() ? null : queue.removeFirst();
-		}
-	}
-
-	private static void finishDrain(Channel channel) {
-		if (channel != drainChannel) {
-			return;
-		}
-
-		int drained;
-		long elapsedMillis;
-		synchronized (queue) {
-			drained = drainedSinceLogin;
-			elapsedMillis = Math.max(0, System.currentTimeMillis() - drainStartedAtMillis);
-			drainedSinceLogin = 0;
-		}
-
-		lastQueuedWarnMillis.set(0);
-		if (drained > 0) {
-			LOGGER.info(I18nManager.getDmccTranslation("client.pending_queue.drained", drained, elapsedMillis));
+			Packet send = replay && head.packet instanceof PublicPlayerChat chat ? chat.asReplay() : head.packet;
+			channel.writeAndFlush(send).addListener((ChannelFuture future) -> {
+				synchronized (queue) {
+					// Never re-insert an old write after eviction, route replacement or reconnect.
+					if (writer != this) return;
+					if (queue.peekFirst() == head) {
+						queue.removeFirst();
+						if (!future.isSuccess()) {
+							queue.addFirst(new Entry(head.packet, null, head.createdNanos));
+							LOGGER.warn(I18nManager.getDmccTranslation("client.pending_queue.send_failed",
+									future.cause() == null ? "" : future.cause().getClass().getSimpleName()));
+						}
+					}
+					if (future.isSuccess() && replay) {
+						remaining--;
+						replayed++;
+					}
+					schedule(!future.isSuccess());
+				}
+			});
 		}
 	}
 
 	private static void warnAtMostOncePerInterval(AtomicLong lastWarnMillis, String translationKey, Object... args) {
 		long now = System.currentTimeMillis();
 		long previous = lastWarnMillis.get();
-		if (now - previous < WARN_INTERVAL_MILLIS || !lastWarnMillis.compareAndSet(previous, now)) {
-			return;
-		}
+		if (now - previous < WARN_INTERVAL_MILLIS || !lastWarnMillis.compareAndSet(previous, now)) return;
 		LOGGER.warn(I18nManager.getDmccTranslation(translationKey, args));
-	}
-
-	private static final class Entry {
-		private final Packet packet;
-
-		private Entry(Packet packet) {
-			this.packet = packet;
-		}
 	}
 }
