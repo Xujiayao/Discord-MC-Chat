@@ -133,7 +133,7 @@ public final class ChatAttempt {
 				&& chat.sender().equals(a.author.getUUID()) && chat.filterMask().isEmpty()
 				&& chat.index() == a.initial.link().index() && Objects.equals(chat.signature().orElse(null), a.initial.signature())
 				&& chat.body().content().equals(a.initial.signedContent()) && a.projector.isVisible(a.sending, chat.chatType())) {
-			var bound = a.projector.project(chat.chatType());
+			var bound = a.projector.project(chat.chatType(), player.canChatInColor());
 			a.outgoing = bound == chat.chatType() ? chat : new ClientboundPlayerChatPacket(chat.globalIndex(), chat.sender(), chat.index(),
 					chat.signature(), chat.body(), chat.unsignedContent(), chat.filterMask(), bound);
 			return a.outgoing;

@@ -117,6 +117,12 @@ public final class BodyProjector {
 
 	/** Only project an observed, complete terminal body after a positively identified sender. */
 	public ChatType.Bound project(ChatType.Bound bound) {
+		return project(bound, true);
+	}
+
+	public ChatType.Bound project(ChatType.Bound bound, boolean colors) {
+		// A renderer may have stripped styles for this player. Never reintroduce color in its output.
+		if (!colors) return bound;
 		if (edits == null || edits.isEmpty() || bound.targetName().isPresent()) return bound;
 		try {
 			ChatType type = bound.chatType().value();

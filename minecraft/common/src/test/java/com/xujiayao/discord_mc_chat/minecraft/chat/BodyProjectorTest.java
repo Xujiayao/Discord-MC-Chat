@@ -142,6 +142,7 @@ class BodyProjectorTest {
 		var line = prefix.copy().append(decorated.copy().copy().withStyle(ChatFormatting.BOLD));
 		var bound = bind("%s", line);
 		assertTrue(view.isVisible(original, bound));
+		assertSame(bound, view.project(bound, false), "do not recolor a colorless recipient's line");
 		var first = view.project(bound);
 		var second = view.project(bound);
 		assertNotSame(first.name(), second.name());
