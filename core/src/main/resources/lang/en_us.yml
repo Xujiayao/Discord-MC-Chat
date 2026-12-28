@@ -276,6 +276,7 @@ server:
     unexpected_packet: "Ignored unexpected packet from DMCC Client \"{}\": {}"
     packet_handler_failed: "Failed to process a packet from DMCC Client \"{}\" ({})."
     chat_busy: "Public chat queue is full; skipped this delivery."
+    chat_shutdown: "The hub is shutting down; cancelled {} pending chat task(s)."
     disconnect_reasons:
       single_server_mode: "DMCC Server is in single_server mode, rejecting any additional client connections."
       not_whitelisted: "Name \"{}\" is not whitelisted."

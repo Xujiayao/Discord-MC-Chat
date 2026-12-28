@@ -64,6 +64,8 @@ class PublicChatTest {
 		assertEquals(event.body, copy.body);
 		var notice = new ChatPackets.SourceMentionNotice(event.id, "通知", "title", Set.of("b"), false);
 		assertEquals(notice.recipients, roundTrip(notice).recipients);
+		var lookup = new ChatPackets.MentionLookup(event.id, "A", List.of("@Example"));
+		assertEquals(lookup.tokens, roundTrip(lookup).tokens);
 	}
 
 	private static <T extends Packet> T roundTrip(T value) {

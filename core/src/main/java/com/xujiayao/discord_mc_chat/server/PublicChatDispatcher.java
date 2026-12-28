@@ -42,14 +42,14 @@ final class PublicChatDispatcher implements AutoCloseable {
 				|| request.tokens.size() > 32 || request.id == null || request.displayName == null) return;
 		long start = System.nanoTime();
 		try {
-			worker.execute(() -> {
+			worker.execute(() -> guard("MentionLookup", () -> {
 				if (!channel.isActive() || !fresh(start)) return;
 				var parsed = MinecraftMessageParser.parseNotificationTokens(request.tokens);
 				if (channel.isActive() && fresh(start) && (parsed.mentionEveryone() || !parsed.mentionedPlayerUuids().isEmpty())) {
 					channel.writeAndFlush(new SourceMentionNotice(request.id, MinecraftMessageParser.getMentionNotificationText(request.displayName),
 							ConfigManager.getString("account_linking.mention_notifications.style", "title"), parsed.mentionedPlayerUuids(), parsed.mentionEveryone()));
 				}
-			});
+			}));
 		} catch (RejectedExecutionException busy) {
 			LOGGER.warn(I18nManager.getDmccTranslation("server.network.chat_busy"));
 		}
@@ -60,7 +60,8 @@ final class PublicChatDispatcher implements AutoCloseable {
 	}
 
 	void submit(String source, Channel channel, PlayerChatRoute route, PublicPlayerChat chat) {
-		if (chat.id == null || chat.author == null || chat.body == null || chat.body.isBlank() || !route.key().equals(chat.route)) return;
+		if (chat.id == null || chat.author == null || chat.body == null || chat.body.isBlank() || chat.body.length() > 4096
+				|| chat.playerName == null || chat.displayName == null || chat.textures == null || !route.key().equals(chat.route)) return;
 		if (!route.publish()) return;
 		long start = System.nanoTime();
 		List<Channel> destinations = route.relay() ? NetworkManager.chatDestinations(source) : List.of();
@@ -123,6 +124,6 @@ final class PublicChatDispatcher implements AutoCloseable {
 
 	@Override public void close() {
 		int cancelled = worker.shutdownNow().size();
-		if (cancelled > 0) LOGGER.warn(I18nManager.getDmccTranslation("client.pending_queue.discarded_shutdown", cancelled));
+		if (cancelled > 0) LOGGER.warn(I18nManager.getDmccTranslation("server.network.chat_shutdown", cancelled));
 	}
 }

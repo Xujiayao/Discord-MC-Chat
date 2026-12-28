@@ -275,6 +275,7 @@ server:
     unexpected_packet: "已忽略来自 DMCC 客户端 \"{}\" 的意外数据包：{}"
     packet_handler_failed: "处理来自 DMCC 客户端 \"{}\" 的数据包 {} 时发生异常。"
     chat_busy: "公开聊天处理队列已满，本次转发已跳过。"
+    chat_shutdown: "中心正在关闭，已取消 {} 个未开始的聊天任务。"
     disconnect_reasons:
       single_server_mode: "DMCC 服务端处于 single_server 模式，拒绝任何额外客户端连接。"
       not_whitelisted: "名称 \"{}\" 不在白名单中。"
