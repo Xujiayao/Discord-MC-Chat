@@ -1,0 +1,33 @@
+package com.xujiayao.discord_mc_chat.minecraft.chat;
+
+import java.util.LinkedHashMap;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
+
+/** Owned by the Minecraft thread. Keep session identities locally, never send the roster to the hub. */
+final class NoticeWindow<T> {
+	private static final long TTL = TimeUnit.SECONDS.toNanos(5);
+	private static final int LIMIT = 256;
+	private final LongSupplier clock;
+	private final LinkedHashMap<UUID, Ticket<T>> waiting = new LinkedHashMap<>();
+	private record Ticket<T>(long start, Set<T> visible) {}
+
+	NoticeWindow(LongSupplier clock) { this.clock = clock; }
+
+	void remember(UUID id, Set<T> visible) {
+		long now = clock.getAsLong();
+		while (!waiting.isEmpty() && (waiting.size() >= LIMIT || now - waiting.firstEntry().getValue().start >= TTL)) {
+			waiting.pollFirstEntry();
+		}
+		waiting.put(id, new Ticket<>(now, Set.copyOf(visible)));
+	}
+
+	Set<T> take(UUID id) {
+		Ticket<T> ticket = waiting.remove(id);
+		return ticket != null && clock.getAsLong() - ticket.start < TTL ? ticket.visible : Set.of();
+	}
+
+	void clear() { waiting.clear(); }
+}
