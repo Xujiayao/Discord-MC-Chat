@@ -23,3 +23,9 @@ dependencies {
 
     implementation project(":core")
 }
+
+// Unlike the packaged mod, the unit test runtime has not relocated DMCC's SLF4J
+// bridge. Select Minecraft's provider to avoid forwarding a logger to itself.
+tasks.named("test") {
+    systemProperty "slf4j.provider", "org.apache.logging.slf4j.SLF4JServiceProvider"
+}
