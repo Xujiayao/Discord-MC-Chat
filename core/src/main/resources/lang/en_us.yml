@@ -272,6 +272,7 @@ server:
     client_timeout: "DMCC Client has timed out, disconnecting: \"{}\""
     unexpected_packet: "Ignored unexpected packet from DMCC Client \"{}\": {}"
     packet_handler_failed: "Failed to process a packet from DMCC Client \"{}\" ({})."
+    chat_busy: "Public chat queue is full; skipped this delivery."
     disconnect_reasons:
       single_server_mode: "DMCC Server is in single_server mode, rejecting any additional client connections."
       not_whitelisted: "Name \"{}\" is not whitelisted."
@@ -299,7 +300,8 @@ client:
     queued: "Could not send packets, {} message(s) buffered and will be sent in order after reconnecting."
     drained: "Replayed {} buffered message(s) in order, taking {} ms."
     dropped_full: "The pending message queue is full (limit: {}), dropped the oldest message."
-    send_failed: "Failed to replay a buffered message, retrying after the next connection: {}"
+    send_failed: "Failed to send a buffered message; retrying later: {}"
+    discarded_route: "Public chat route changed or is not confirmed; discarded {} chat message(s)."
     kept_before_identity: "Kept {} message(s) buffered before DMCC had a connection identity; they will be replayed in order after login: {}"
     discarded_identity_changed: "DMCC connection identity changed (old: {}, new: {}); discarded {} buffered message(s): {}"
     discarded_shutdown: "DMCC client is shutting down, discarded {} buffered message(s)."

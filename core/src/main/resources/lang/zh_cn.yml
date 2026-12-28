@@ -271,6 +271,7 @@ server:
     client_timeout: "DMCC 客户端已超时，正在断开连接：\"{}\""
     unexpected_packet: "已忽略来自 DMCC 客户端 \"{}\" 的意外数据包：{}"
     packet_handler_failed: "处理来自 DMCC 客户端 \"{}\" 的数据包 {} 时发生异常。"
+    chat_busy: "公开聊天处理队列已满，本次转发已跳过。"
     disconnect_reasons:
       single_server_mode: "DMCC 服务端处于 single_server 模式，拒绝任何额外客户端连接。"
       not_whitelisted: "名称 \"{}\" 不在白名单中。"
@@ -298,7 +299,8 @@ client:
     queued: "无法发送数据包，已暂存 {} 条消息，将在重新连接后按序发送。"
     drained: "已按序补发 {} 条暂存消息，共耗时 {} 毫秒。"
     dropped_full: "暂存消息队列已满（上限 {} 条），已丢弃最旧的一条。"
-    send_failed: "补发暂存消息失败，将在下次连接后重试：{}"
+    send_failed: "暂存消息发送失败，将稍后重试：{}"
+    discarded_route: "普通聊天路由已变更或尚未确认，已丢弃 {} 条聊天消息。"
     kept_before_identity: "已保留 DMCC 初始化前暂存的 {} 条消息，将在连接成功后按序补发：{}"
     discarded_identity_changed: "DMCC 连接身份已变更（旧：{}，新：{}），已丢弃 {} 条暂存消息：{}"
     discarded_shutdown: "DMCC 客户端正在关闭，已丢弃 {} 条暂存消息。"
