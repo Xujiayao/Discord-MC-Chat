@@ -4,7 +4,7 @@
 #
 # Custom Messages file for DMCC configuration version:
 # Do NOT change this value manually!
-version: 1
+version: 2
 #
 # Code:     en_us
 # Language: English (US)
@@ -35,7 +35,7 @@ xxxxx_to_minecraft: # for both discord_to_minecraft and minecraft_to_minecraft
       bold: false
       color: "gray"
 
-overwrite: # for source DMCC client only
+echo_to_source: # Only command and game mode echoes, never ordinary player chat
   standalone:
     user_message:
       - text: "[{server}] "

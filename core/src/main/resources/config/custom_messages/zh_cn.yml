@@ -4,7 +4,7 @@
 #
 # Custom Messages file for DMCC configuration version:
 # Do NOT change this value manually!
-version: 1
+version: 2
 #
 # Code:     zh_cn
 # Language: 简体中文（中国大陆）
@@ -35,7 +35,7 @@ xxxxx_to_minecraft:
       bold: false
       color: "gray"
 
-overwrite:
+echo_to_source: # 仅用于命令和游戏模式的独立回显，不接管普通玩家聊天
   standalone:
     user_message:
       - text: "[{server}] "
