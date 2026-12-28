@@ -9,7 +9,10 @@ import net.minecraft.network.chat.PlayerChatMessage;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 /**
  * Observe the execution of a resolved command message, not the original command input. The
@@ -22,6 +25,7 @@ public final class CommandBroadcast {
 			+ "Lcom/mojang/brigadier/context/CommandContext;Ljava/lang/String;Ljava/util/function/Consumer;)V";
 
 	private static final ScopedValue<CommandBroadcast> CURRENT = ScopedValue.newInstance();
+	private static final Pattern ALL_PLAYERS_MESSAGE = Pattern.compile("(?:msg|tell|w) @a .+");
 
 	private final CommandSourceStack source;
 	private final PlayerChatMessage original;
@@ -38,6 +42,7 @@ public final class CommandBroadcast {
 
 	public static Consumer<PlayerChatMessage> observe(CommandContext<CommandSourceStack> context,
 	                                                  Consumer<PlayerChatMessage> send, ResourceKey<ChatType> type) {
+		if (type == ChatType.MSG_COMMAND_INCOMING && !isAllPlayersMessage(context.getInput())) return send;
 		return message -> {
 			CommandBroadcast attempt = new CommandBroadcast(context.getSource(), message, type);
 			ScopedValue.where(CURRENT, attempt).run(() -> send.accept(message));
@@ -46,9 +51,28 @@ public final class CommandBroadcast {
 					EventManager.post(new MinecraftEvents.SourceSay(context, message));
 				} else if (type == ChatType.EMOTE_COMMAND) {
 					EventManager.post(new MinecraftEvents.SourceMe(context, message));
+				} else if (type == ChatType.MSG_COMMAND_INCOMING) {
+					EventManager.post(new MinecraftEvents.SourceMsg(context, message));
 				}
 			}
 		};
+	}
+
+	static boolean isAllPlayersMessage(String input) {
+		return ALL_PLAYERS_MESSAGE.matcher(input).matches();
+	}
+
+	// A selector which happens to match everyone is not the same as an unrestricted @a.
+	static <T> boolean coversAll(Collection<T> targets, Collection<T> players) {
+		return !targets.isEmpty() && targets.size() == players.size() && new HashSet<>(targets).containsAll(players);
+	}
+
+	public static void finishMessage(CommandSourceStack source, Collection<ServerPlayer> targets, PlayerChatMessage message) {
+		CommandBroadcast current = CURRENT.orElse(null);
+		if (current == null || current.type != ChatType.MSG_COMMAND_INCOMING) return;
+		current.invalid |= current.completed || current.entered || current.original != message || current.source != source
+				|| !coversAll(targets, source.getServer().getPlayerList().getPlayers());
+		current.completed = true;
 	}
 
 	public static void enter(PlayerChatMessage message, CommandSourceStack source, ChatType.Bound bound) {
