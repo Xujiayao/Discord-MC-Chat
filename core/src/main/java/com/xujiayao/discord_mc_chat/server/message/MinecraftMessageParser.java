@@ -307,15 +307,11 @@ public final class MinecraftMessageParser {
 	}
 
 	/**
-	 * Only called when a message really contains a mention candidate, because it walks every linked
-	 * account, member and role. Members come from JDA's event-maintained cache (the same member the REST
-	 * lookup returned for guild members); the two REST lookups stay as the fallback for unknown ids.
+	 * Called on the first candidate only. Never fetch a missing user, member or Minecraft name in the
+	 * chat path. A cold cache can still address a stored player name, but never substitutes a raw ID.
 	 */
 	private static void buildMentionTables(MentionContext context) {
-		Map<String, MentionTarget> userByAlias = new HashMap<>();
-		Map<String, MentionTarget> roleByAlias = new HashMap<>();
 		Map<String, MentionTarget> allMentionByAlias = new HashMap<>();
-		Map<String, MentionTarget> targetByDiscordId = new HashMap<>();
 
 		List<Member> allMembers = DiscordManager.getAllMembers();
 		Map<String, Member> membersById = new HashMap<>();
@@ -323,52 +319,42 @@ public final class MinecraftMessageParser {
 			membersById.put(member.getId(), member);
 		}
 
-		Map<String, List<LinkedAccountManager.LinkEntry>> allLinks = LinkedAccountManager.getAllLinks();
+		// getAllLinks is a live view. Its ArrayLists are mutated under the manager's class monitor.
+		// Keep the lock only for the snapshot, never while consulting JDA or constructing aliases.
+		Map<String, List<LinkedAccountManager.LinkEntry>> allLinks = new HashMap<>();
+		synchronized (LinkedAccountManager.class) {
+			LinkedAccountManager.getAllLinks().forEach((id, links) -> allLinks.put(id, List.copyOf(links)));
+		}
 		for (Map.Entry<String, List<LinkedAccountManager.LinkEntry>> entry : allLinks.entrySet()) {
 			String discordId = entry.getKey();
 			List<String> linkedUuids = entry.getValue().stream().map(LinkedAccountManager.LinkEntry::minecraftUuid).toList();
+			context.linkedByDiscordId.put(discordId, linkedUuids);
 
 			Member member = membersById.get(discordId);
-			User user;
-			if (member != null) {
-				user = member.getUser();
-			} else {
-				user = DiscordManager.retrieveUser(discordId);
-				member = DiscordManager.retrieveMember(discordId);
-			}
-			String displayName = member != null ? member.getEffectiveName() : (user != null ? user.getName() : discordId);
 			String roleColor = DiscordMessageParser.getRoleColorHex(member);
-
-			MentionTarget target = new MentionTarget(MentionType.USER, discordId, displayName, roleColor, linkedUuids);
-			targetByDiscordId.put(discordId, target);
-
-			if (user != null) {
-				putMentionAlias(userByAlias, allMentionByAlias, user.getName(), target);
-			}
-			if (member != null) {
-				putMentionAlias(userByAlias, allMentionByAlias, member.getEffectiveName(), target);
-			}
 			for (LinkedAccountManager.LinkEntry link : entry.getValue()) {
-				String playerName = LinkedAccountManager.resolvePlayerName(link);
+				String playerName = link.playerName();
 				if (playerName != null && !playerName.isBlank()) {
-					putMentionAlias(userByAlias, allMentionByAlias, playerName, target);
+					String displayName = member == null ? playerName : member.getEffectiveName();
+					putMentionAlias(allMentionByAlias, playerName,
+							new MentionTarget(MentionType.USER, discordId, displayName, roleColor, linkedUuids));
 				}
 			}
 		}
 
 		for (Member member : allMembers) {
 			String discordId = member.getId();
-			MentionTarget target = targetByDiscordId.computeIfAbsent(discordId, id -> new MentionTarget(
+			MentionTarget target = new MentionTarget(
 					MentionType.USER,
-					id,
+					discordId,
 					member.getEffectiveName(),
 					DiscordMessageParser.getRoleColorHex(member),
-					List.of()
-			));
+					context.linkedByDiscordId.getOrDefault(discordId, List.of())
+			);
 
 			User user = member.getUser();
-			putMentionAlias(userByAlias, allMentionByAlias, user.getName(), target);
-			putMentionAlias(userByAlias, allMentionByAlias, member.getEffectiveName(), target);
+			putMentionAlias(allMentionByAlias, user.getName(), target);
+			putMentionAlias(allMentionByAlias, member.getEffectiveName(), target);
 		}
 
 		for (Role role : DiscordManager.getAllRoles()) {
@@ -377,12 +363,8 @@ public final class MinecraftMessageParser {
 			if (roleColor != null) {
 				color = "#%06X".formatted(roleColor.getRGB() & 0xFFFFFF);
 			}
-			Set<String> uuids = new HashSet<>();
-			for (String discordId : DiscordManager.getDiscordIdsByRoleId(role.getId())) {
-				uuids.addAll(LinkedAccountManager.getMinecraftUuidsByDiscordId(discordId));
-			}
-			MentionTarget roleTarget = new MentionTarget(MentionType.ROLE, role.getId(), role.getName(), color, new ArrayList<>(uuids));
-			putMentionAlias(roleByAlias, allMentionByAlias, role.getName(), roleTarget);
+			MentionTarget roleTarget = new MentionTarget(MentionType.ROLE, role.getId(), role.getName(), color, List.of());
+			putMentionAlias(allMentionByAlias, role.getName(), roleTarget);
 		}
 
 		MentionTarget everyone = new MentionTarget(MentionType.EVERYONE_HERE, "everyone", "everyone", "yellow", List.of());
@@ -719,8 +701,7 @@ public final class MinecraftMessageParser {
 		return "white";
 	}
 
-	private static void putMentionAlias(Map<String, MentionTarget> localMap,
-	                                    Map<String, MentionTarget> allMap,
+	private static void putMentionAlias(Map<String, MentionTarget> allMap,
 	                                    String alias,
 	                                    MentionTarget target) {
 		if (alias == null) {
@@ -730,7 +711,6 @@ public final class MinecraftMessageParser {
 		if (normalized.isEmpty()) {
 			return;
 		}
-		localMap.putIfAbsent(normalized, target);
 		allMap.putIfAbsent(normalized, target);
 	}
 
@@ -868,6 +848,8 @@ public final class MinecraftMessageParser {
 
 	private static final class MentionContext implements BodyDirectory {
 		private final Set<String> mentionedPlayerUuids = new HashSet<>();
+		private final Map<String, List<String>> linkedByDiscordId = new HashMap<>();
+		private final Set<String> expandedRoles = new HashSet<>();
 		private boolean mentionEveryone;
 
 		// Lazily filled, valid only until the end of this parse; never cached across messages because
@@ -911,6 +893,12 @@ public final class MinecraftMessageParser {
 		public void collect(MentionTarget target) {
 			mentionedPlayerUuids.addAll(target.linkedMinecraftUuids);
 			if (target.type == MentionType.EVERYONE_HERE) mentionEveryone = true;
+			// Most messages mention no roles. Expand only referenced roles and reuse the same link snapshot.
+			if (target.type == MentionType.ROLE && expandedRoles.add(target.id)) {
+				for (String id : DiscordManager.getDiscordIdsByRoleId(target.id)) {
+					mentionedPlayerUuids.addAll(linkedByDiscordId.getOrDefault(id, List.of()));
+				}
+			}
 		}
 
 		void collectTargets(String text) {
