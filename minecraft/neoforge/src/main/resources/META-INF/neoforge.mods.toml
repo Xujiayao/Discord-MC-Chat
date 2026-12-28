@@ -19,7 +19,7 @@ config="dmcc.mixins.json"
 [[dependencies.discord_mc_chat]]
 modId="neoforge"
 type="required"
-versionRange="${minecraft_version_range_neoforge}"
+versionRange="[${neo_version},)"
 ordering="NONE"
 side="BOTH"
 
