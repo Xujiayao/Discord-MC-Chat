@@ -44,6 +44,11 @@ public final class PendingPacketQueue {
 	private static final Deque<Entry> queue = new ArrayDeque<>();
 	private static final AtomicLong lastQueuedWarnMillis = new AtomicLong(0);
 	private static final AtomicLong lastDroppedWarnMillis = new AtomicLong(0);
+	// A client generation changes on reload even when the destination is the same. The channel
+	// changes on every reconnect. Only an authenticated channel with a valid profile is ready.
+	private static long generation;
+	private static volatile Channel connecting;
+	private static String route;
 	// Guarded by queue: replay counters for the drain currently in progress.
 	private static int drainedSinceLogin;
 	private static long drainStartedAtMillis;
@@ -61,6 +66,12 @@ public final class PendingPacketQueue {
 	 * @return {@code true} if the packet was buffered, {@code false} if it was dropped.
 	 */
 	public static boolean enqueue(Packet packet) {
+		synchronized (queue) {
+			return enqueue(packet, generation);
+		}
+	}
+
+	static boolean enqueue(Packet packet, long owner) {
 		// Losing a relay packet on a disconnect means losing a chat line, a join/quit notice or a console
 		// batch forever, so those are kept. Requests and responses carry a caller that is already timing out
 		// or a state that is stale by now, so they keep the old "drop and warn" behaviour.
@@ -70,6 +81,7 @@ public final class PendingPacketQueue {
 		}
 
 		synchronized (queue) {
+			if (owner != generation) return false;
 			if (queue.size() >= MAX_PENDING_PACKETS) {
 				queue.removeFirst();
 				warnAtMostOncePerInterval(lastDroppedWarnMillis, "client.pending_queue.dropped_full", MAX_PENDING_PACKETS);
@@ -81,28 +93,46 @@ public final class PendingPacketQueue {
 		return true;
 	}
 
-	/**
-	 * Starts replaying the buffer on the connection that just authenticated.
-	 *
-	 * @param channel The authenticated channel to replay into.
-	 */
-	static void onAuthenticated(Channel channel) {
-		drainChannel = channel;
-
+	static boolean onConnecting(Channel channel, long owner) {
 		synchronized (queue) {
+			if (owner != generation || connecting != null || !channel.isActive()) return false;
+			connecting = channel;
+			return true;
+		}
+	}
+
+	static boolean isCurrent(Channel channel) {
+		return channel != null && channel == connecting && channel.isActive();
+	}
+
+	static boolean isReady(Channel channel) {
+		return isCurrent(channel) && channel == drainChannel;
+	}
+
+	/** Only called once authentication and the rendering profile have both succeeded. */
+	static boolean onAuthenticated(Channel channel, String approvedRoute) {
+		synchronized (queue) {
+			if (!isCurrent(channel) || approvedRoute == null || approvedRoute.isBlank()) return false;
+			if (channel == drainChannel && approvedRoute.equals(route)) return true;
+			route = approvedRoute;
+			drainChannel = channel;
 			drainStartedAtMillis = System.currentTimeMillis();
 		}
 
 		channel.eventLoop().execute(() -> drainBatch(channel, MAX_PACKETS_PER_BATCH));
+		return true;
 	}
 
 	/**
 	 * Marks the current connection as gone. The buffer itself is kept for the next connection.
 	 */
-	static void onConnectionLost() {
-		drainChannel = null;
-		// A new outage starts here, so the next buffered packet may log again.
-		lastQueuedWarnMillis.set(0);
+	static boolean onConnectionLost(Channel channel) {
+		synchronized (queue) {
+			if (channel != connecting) return false;
+			connecting = drainChannel = null;
+			lastQueuedWarnMillis.set(0);
+			return true;
+		}
 	}
 
 	/**
@@ -116,19 +146,23 @@ public final class PendingPacketQueue {
 	 * @param identityKey Stable identity of the destination DMCC server; {@code single_server} passes a
 	 *                    transport-independent key because its loopback port is ephemeral on every reload.
 	 */
-	static void onClientIdentity(String identityKey) {
+	static long onClientIdentity(String identityKey) {
 		String next = identityKey == null ? "" : identityKey;
 		String previous;
 		int dropped = 0;
 		int kept = 0;
 		String summary = "";
+		long owner;
 
 		synchronized (queue) {
+			owner = ++generation;
+			connecting = drainChannel = null;
 			previous = identity;
 			if (next.equals(previous)) {
-				return;
+				return owner;
 			}
 			identity = next;
+			route = null;
 
 			if (previous.isEmpty()) {
 				kept = queue.size();
@@ -152,6 +186,7 @@ public final class PendingPacketQueue {
 			LOGGER.warn(I18nManager.getDmccTranslation("client.pending_queue.discarded_identity_changed",
 					previous, next, dropped, summary));
 		}
+		return owner;
 	}
 
 	/**
@@ -186,10 +221,16 @@ public final class PendingPacketQueue {
 	/**
 	 * Drops the buffer because the client is shutting down for good, not as part of a reload.
 	 */
-	static void discard() {
-		drainChannel = null;
-
-		int dropped = clear();
+	static void discard(long owner) {
+		int dropped;
+		synchronized (queue) {
+			if (generation != owner) return;
+			generation++;
+			connecting = drainChannel = null;
+			identity = "";
+			route = null;
+			dropped = clear();
+		}
 		if (dropped > 0) {
 			LOGGER.info(I18nManager.getDmccTranslation("client.pending_queue.discarded_shutdown", dropped));
 		}

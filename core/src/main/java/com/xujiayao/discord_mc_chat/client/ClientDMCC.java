@@ -21,6 +21,7 @@ public final class ClientDMCC {
 	private final int port;
 	private final String serverName;
 	private final String sharedSecret;
+	private final long generation;
 	// Written by the startup thread in start() and read from Netty event loops, the command executor
 	// and Discord threads (sendPacket, isConnected, latency sampling).
 	private volatile NettyClient nettyClient;
@@ -44,7 +45,7 @@ public final class ClientDMCC {
 		this.sharedSecret = sharedSecret;
 
 		// Packets buffered for a different DMCC server must not be replayed into this one.
-		PendingPacketQueue.onClientIdentity(identityKey);
+		generation = PendingPacketQueue.onClientIdentity(identityKey);
 	}
 
 	/**
@@ -62,7 +63,7 @@ public final class ClientDMCC {
 	public boolean start() {
 		try (ExecutorService executor = Executors.newSingleThreadExecutor(ExecutorServiceUtils.newThreadFactory("DMCC-Client"))) {
 			return executor.submit(() -> {
-				nettyClient = new NettyClient(host, port, serverName, sharedSecret);
+				nettyClient = new NettyClient(host, port, serverName, sharedSecret, generation);
 				boolean success = nettyClient.start();
 				if (success) {
 					NetworkManager.registerClient(this);
@@ -80,7 +81,7 @@ public final class ClientDMCC {
 		if (!preserveLogTailerState) {
 			ConsoleLogTailer.stop();
 			// A reload comes back and replays the buffer, a real shutdown never can.
-			PendingPacketQueue.discard();
+			PendingPacketQueue.discard(generation);
 		}
 		if (nettyClient != null) {
 			nettyClient.stop();
@@ -92,7 +93,7 @@ public final class ClientDMCC {
 			return;
 		}
 
-		PendingPacketQueue.enqueue(packet);
+		PendingPacketQueue.enqueue(packet, generation);
 	}
 
 	public String getServerName() {

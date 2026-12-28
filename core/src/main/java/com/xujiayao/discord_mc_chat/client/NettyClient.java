@@ -40,6 +40,7 @@ final class NettyClient {
 	private final int port;
 	private final String serverName;
 	private final String sharedSecret;
+	private final long generation;
 	private final AtomicBoolean isRunning = new AtomicBoolean(false);
 	private final AtomicInteger reconnectDelay = new AtomicInteger(2); // Initial delay seconds
 	// Latency samples that are still waiting for their pong, oldest first: every request keeps its own
@@ -52,11 +53,19 @@ final class NettyClient {
 	private volatile Channel channel;
 	private CompletableFuture<Boolean> initialLoginFuture;
 
-	NettyClient(String host, int port, String serverName, String sharedSecret) {
+	NettyClient(String host, int port, String serverName, String sharedSecret, long generation) {
 		this.host = host;
 		this.port = port;
 		this.serverName = serverName;
 		this.sharedSecret = sharedSecret;
+		this.generation = generation;
+	}
+
+	// Bind before the handler sends its handshake, not in a potentially late connect listener.
+	boolean onConnecting(Channel candidate) {
+		if (!isRunning.get() || !PendingPacketQueue.onConnecting(candidate, generation)) return false;
+		channel = candidate;
+		return isRunning.get();
 	}
 
 	String getServerName() {
@@ -117,8 +126,6 @@ final class NettyClient {
 
 		b.connect(host, port).addListener((ChannelFuture future) -> {
 			if (future.isSuccess()) {
-				// Connection established
-				this.channel = future.channel();
 				reconnectDelay.set(1); // Reset delay on success
 				connectionLatencyMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - connectStartNanos);
 			} else {
@@ -141,7 +148,7 @@ final class NettyClient {
 	 */
 	boolean trySend(Packet packet) {
 		Channel currentChannel = channel;
-		if (currentChannel == null || !currentChannel.isActive() || !currentChannel.isWritable()) {
+		if (!PendingPacketQueue.isReady(currentChannel) || !currentChannel.isWritable()) {
 			return false;
 		}
 
@@ -222,7 +229,7 @@ final class NettyClient {
 	}
 
 	boolean isConnected() {
-		return channel != null && channel.isActive();
+		return PendingPacketQueue.isReady(channel);
 	}
 
 	long getConnectionLatencyMillis() {
@@ -230,7 +237,8 @@ final class NettyClient {
 	}
 
 	long requestLatencySample(long timeoutMillis) {
-		if (channel == null || !channel.isActive()) {
+		Channel currentChannel = channel;
+		if (!PendingPacketQueue.isReady(currentChannel)) {
 			return -1;
 		}
 
@@ -239,7 +247,7 @@ final class NettyClient {
 		pendingLatencySamples.add(sample);
 
 		try {
-			channel.writeAndFlush(new LatencyPingPacket(sentAtMillis));
+			currentChannel.writeAndFlush(new LatencyPingPacket(sentAtMillis));
 			return sample.future.get(timeoutMillis, TimeUnit.MILLISECONDS);
 		} catch (Exception ignored) {
 			return connectionLatencyMillis > 0 ? connectionLatencyMillis : -1;
