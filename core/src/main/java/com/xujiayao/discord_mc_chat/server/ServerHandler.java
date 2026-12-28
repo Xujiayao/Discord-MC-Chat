@@ -153,11 +153,11 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 					switch (p.type) {
 						// Server events
 						case SERVER_STARTED -> {
-							handleMinecraftSystemMessage(p, clientName, "server.started", "server.start", false, false);
+							handleMinecraftSystemMessage(p, clientName, "server.started", "server.start", false);
 							BotPresenceManager.update();
 						}
 						case SERVER_STOPPING -> {
-							handleMinecraftSystemMessage(p, clientName, "server.stopped", "server.stop", false, false);
+							handleMinecraftSystemMessage(p, clientName, "server.stopped", "server.stop", false);
 							if ("single_server".equals(ModeManager.getMode())) {
 								ChannelUpdateManager.updateOfflineForSingleServerShutdownAndWait();
 							}
@@ -165,7 +165,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 						}
 						// Player events
 						case PLAYER_JOIN -> {
-							handleMinecraftSystemMessage(p, clientName, "player.join", "player.join", false, false);
+							handleMinecraftSystemMessage(p, clientName, "player.join", "player.join", false);
 
 							// Perform the initial OP sync once, on the first player join for this DMCC client.
 							if (!initialOpSyncDone) {
@@ -176,24 +176,23 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 							BotPresenceManager.update();
 						}
 						case PLAYER_QUIT -> {
-							handleMinecraftSystemMessage(p, clientName, "player.quit", "player.quit", false, false);
+							handleMinecraftSystemMessage(p, clientName, "player.quit", "player.quit", false);
 							BotPresenceManager.update();
 						}
 						case PLAYER_DIE ->
-								handleMinecraftSystemMessage(p, clientName, "player.die", "player.die", false, false);
+								handleMinecraftSystemMessage(p, clientName, "player.die", "player.die", false);
 						case PLAYER_ADVANCEMENT ->
-								handleMinecraftSystemMessage(p, clientName, "player.advancement", "player.advancement." + p.placeholders.getOrDefault("type", ""), false, false);
+								handleMinecraftSystemMessage(p, clientName, "player.advancement", "player.advancement." + p.placeholders.getOrDefault("type", ""), false);
 						case PLAYER_CHANGE_GAME_MODE -> {
 							boolean forceEchoToSource = ConfigManager.getBoolean("broadcasts.echo_player_change_game_mode_to_source");
-							handleMinecraftSystemMessage(p, clientName, "player.change_game_mode", "player.change_game_mode", false, forceEchoToSource);
+							handleMinecraftSystemMessage(p, clientName, "player.change_game_mode", "player.change_game_mode", forceEchoToSource);
 						}
-						case PLAYER_CHAT -> handleMinecraftUserMessage(p, clientName, "player.chat");
 						case PLAYER_COMMAND -> handleMinecraftCommandMessage(p, clientName);
 						case SOURCE_SAY -> handleMinecraftUserMessage(p, clientName, "source.say");
 						case SOURCE_TELL_RAW -> handleMinecraftTellRawMessage(p, clientName);
 						case SOURCE_MSG -> handleMinecraftUserMessage(p, clientName, "source.msg");
 						case SOURCE_ME ->
-								handleMinecraftSystemMessage(p, clientName, "source.me", "source.me", true, false);
+								handleMinecraftSystemMessage(p, clientName, "source.me", "source.me", false);
 					}
 				}
 				case CommandPackets.Info.ResponsePacket p -> NetworkManager.cacheInfoResponse(clientName, p);
@@ -388,17 +387,15 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 		String displayName = packet.placeholders.getOrDefault("display_name", packet.placeholders.getOrDefault("player_name", "Unknown"));
 		String roleColor = resolveDisplayRoleColor(packet.placeholders.getOrDefault("player_uuid", ""));
 
-		boolean parseForMinecraft = true;
-		MinecraftMessageParser.ParsedMessage parsed = MinecraftMessageParser.parseUserMessage(rawContent, parseForMinecraft);
+		MinecraftMessageParser.ParsedMessage parsed = MinecraftMessageParser.parseUserMessage(rawContent, true);
 		List<TextSegment> relaySegments = MinecraftMessageParser.buildUserMessageSegments(sourceClientName, displayName, roleColor, parsed.minecraftSegments());
-		List<TextSegment> overwriteSegments = MinecraftMessageParser.buildOverwriteUserMessageSegments(sourceClientName, displayName, roleColor, parsed.minecraftSegments());
 
 		Map<String, String> discordPlaceholders = new HashMap<>(packet.placeholders);
 		discordPlaceholders.put("server", sourceClientName);
 		discordPlaceholders.put("message", parsed.discordContent());
 		DiscordManager.sendMinecraftUserMessage(sourceClientName, channelNode, discordPlaceholders);
 
-		broadcastMinecraftRelay(packet, sourceClientName, relaySegments, overwriteSegments, parsed, true, false, true, channelNode);
+		broadcastMinecraftRelay(packet, sourceClientName, relaySegments, null, parsed, true, channelNode);
 	}
 
 	private void handleMinecraftCommandMessage(MinecraftEventPacket packet, String sourceClientName) {
@@ -411,7 +408,6 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 		String roleColor = resolveDisplayRoleColor(packet.placeholders.getOrDefault("player_uuid", ""));
 		MinecraftMessageParser.ParsedMessage parsed = MinecraftMessageParser.parseCommandMessage(command);
 		List<TextSegment> relaySegments = MinecraftMessageParser.buildUserMessageSegments(sourceClientName, displayName, roleColor, parsed.minecraftSegments());
-		List<TextSegment> overwriteSegments = MinecraftMessageParser.buildOverwriteUserMessageSegments(sourceClientName, displayName, roleColor, parsed.minecraftSegments());
 
 		Map<String, String> discordPlaceholders = new HashMap<>(packet.placeholders);
 		discordPlaceholders.put("server", sourceClientName);
@@ -419,7 +415,8 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 		DiscordManager.sendMinecraftUserMessage(sourceClientName, "player.command", discordPlaceholders);
 
 		boolean echoPlayerCommandToSource = ConfigManager.getBoolean("broadcasts.echo_player_command_to_source");
-		broadcastMinecraftRelay(packet, sourceClientName, relaySegments, overwriteSegments, parsed, false, echoPlayerCommandToSource, false, "player.command");
+		var echo = echoPlayerCommandToSource ? MinecraftMessageParser.buildEchoUserMessageSegments(sourceClientName, displayName, roleColor, parsed.minecraftSegments()) : null;
+		broadcastMinecraftRelay(packet, sourceClientName, relaySegments, echo, parsed, false, "player.command");
 	}
 
 	private void handleMinecraftTellRawMessage(MinecraftEventPacket packet, String sourceClientName) {
@@ -431,14 +428,12 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 				sourceClientName,
 				List.of(new TextSegment(useSerializedComponent ? TELLRAW_COMPONENT_PLACEHOLDER : translatedMessage))
 		);
-		List<TextSegment> overwriteSegments = MinecraftMessageParser.buildOverwriteSystemMessageSegments(
-				sourceClientName,
-				List.of(new TextSegment(useSerializedComponent ? TELLRAW_COMPONENT_PLACEHOLDER : translatedMessage))
-		);
 
 		DiscordManager.sendMinecraftSystemMessage(sourceClientName, "source.tell_raw", translatedMessage);
 
-		broadcastMinecraftTellRawRelay(sourceClientName, relaySegments, overwriteSegments, componentJson, translatedMessage);
+		if (relayEnabled("source.tell_raw")) {
+			NetworkManager.broadcastToClientsExcept(newRelayPacket(relaySegments, componentJson, translatedMessage), sourceClientName);
+		}
 	}
 
 	/**
@@ -468,7 +463,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 	}
 
 	private void handleMinecraftSystemMessage(MinecraftEventPacket packet, String sourceClientName, String channelNode,
-	                                          String lang, boolean canOverwriteEchoToSource, boolean forceEchoToSource) {
+	                                          String lang, boolean echoToSource) {
 		String message;
 		if (packet.type == MinecraftEventPacket.MessageType.SOURCE_ME) {
 			String rawAction = packet.placeholders.getOrDefault("action", "");
@@ -480,7 +475,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 
 		MinecraftMessageParser.ParsedMessage parsed = MinecraftMessageParser.parseSystemMessage(message, true);
 		List<TextSegment> relaySegments = MinecraftMessageParser.buildSystemMessageSegments(sourceClientName, parsed.minecraftSegments());
-		List<TextSegment> overwriteSegments = MinecraftMessageParser.buildOverwriteSystemMessageSegments(sourceClientName, parsed.minecraftSegments());
+		var echo = echoToSource ? MinecraftMessageParser.buildEchoSystemMessageSegments(sourceClientName, parsed.minecraftSegments()) : null;
 
 		Map<String, String> placeholders = new HashMap<>(packet.placeholders);
 		if (packet.type == MinecraftEventPacket.MessageType.SOURCE_ME) {
@@ -488,7 +483,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 		}
 		DiscordManager.clientBroadcast(sourceClientName, channelNode, lang, placeholders);
 
-		broadcastMinecraftRelay(packet, sourceClientName, relaySegments, overwriteSegments, parsed, canOverwriteEchoToSource, forceEchoToSource, true, channelNode);
+		broadcastMinecraftRelay(packet, sourceClientName, relaySegments, echo, parsed, true, channelNode);
 	}
 
 	private String resolveMinecraftToDiscordMessage(String lang, Map<String, String> placeholders) {
@@ -513,20 +508,12 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 	private void broadcastMinecraftRelay(MinecraftEventPacket packet,
 	                                     String sourceClientName,
 	                                     List<TextSegment> relaySegments,
-	                                     List<TextSegment> overwriteSegments,
+	                                     List<TextSegment> echoSegments,
 	                                     MinecraftMessageParser.ParsedMessage parsed,
-	                                     boolean canOverwriteEchoToSource,
-	                                     boolean forceEchoToSource,
 	                                     boolean parseMentionsForNotifications,
 	                                     String broadcastNode) {
-		boolean overwrite = ConfigManager.getBoolean("message_parsing.overwrite_minecraft_source_messages");
-		boolean sourceEchoEnabled = (overwrite && canOverwriteEchoToSource) || forceEchoToSource;
-		boolean supportMinecraftToMinecraftConfig = "standalone".equals(ModeManager.getMode());
-		boolean toOtherClients = supportMinecraftToMinecraftConfig && ConfigManager.getBoolean("broadcasts.minecraft_to_minecraft." + broadcastNode);
-
-		if (!toOtherClients && !sourceEchoEnabled) {
-			return;
-		}
+		boolean toOtherClients = relayEnabled(broadcastNode);
+		if (!toOtherClients && echoSegments == null) return;
 
 		boolean notifyMentions = parseMentionsForNotifications
 				&& (parsed.mentionEveryone() || !parsed.mentionedPlayerUuids().isEmpty())
@@ -534,31 +521,20 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 
 		String displayName = notifyMentions ? packet.placeholders.getOrDefault("display_name", "Unknown") : null;
 
-		MinecraftRelayPacket relayPacket = newRelayPacket(relaySegments, "", "");
-		MinecraftRelayPacket sourcePacket = newRelayPacket(overwriteSegments, "", "");
-		if (notifyMentions) {
-			applyMentionNotification(relayPacket, displayName, parsed);
-			applyMentionNotification(sourcePacket, displayName, parsed);
+		if (toOtherClients) {
+			var relay = new MinecraftRelayPacket(relaySegments);
+			if (notifyMentions) applyMentionNotification(relay, displayName, parsed);
+			NetworkManager.broadcastToClientsExcept(relay, sourceClientName);
 		}
-		dispatchRelay(sourceClientName, toOtherClients, sourceEchoEnabled, relayPacket, sourcePacket);
+		if (echoSegments != null) {
+			var echo = new MinecraftRelayPacket(echoSegments);
+			if (notifyMentions) applyMentionNotification(echo, displayName, parsed);
+			NetworkManager.sendPacketToClient(echo, sourceClientName);
+		}
 	}
 
-	private void broadcastMinecraftTellRawRelay(String sourceClientName,
-	                                            List<TextSegment> relaySegments,
-	                                            List<TextSegment> overwriteSegments,
-	                                            String componentJson,
-	                                            String componentText) {
-		boolean sourceEchoEnabled = ConfigManager.getBoolean("message_parsing.overwrite_minecraft_source_messages");
-		boolean supportMinecraftToMinecraftConfig = "standalone".equals(ModeManager.getMode());
-		boolean toOtherClients = supportMinecraftToMinecraftConfig && ConfigManager.getBoolean("broadcasts.minecraft_to_minecraft.source.tell_raw");
-
-		if (!toOtherClients && !sourceEchoEnabled) {
-			return;
-		}
-
-		dispatchRelay(sourceClientName, toOtherClients, sourceEchoEnabled,
-				newRelayPacket(relaySegments, componentJson, componentText),
-				newRelayPacket(overwriteSegments, componentJson, componentText));
+	private static boolean relayEnabled(String node) {
+		return "standalone".equals(ModeManager.getMode()) && ConfigManager.getBoolean("broadcasts.minecraft_to_minecraft." + node, false);
 	}
 
 	private static MinecraftRelayPacket newRelayPacket(List<TextSegment> segments, String componentJson, String componentText) {
@@ -569,16 +545,6 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 			packet.componentText = componentText;
 		}
 		return packet;
-	}
-
-	private static void dispatchRelay(String sourceClientName, boolean toOtherClients, boolean sourceEchoEnabled,
-	                                  MinecraftRelayPacket relayPacket, MinecraftRelayPacket sourcePacket) {
-		if (toOtherClients) {
-			NetworkManager.broadcastToClientsExcept(relayPacket, sourceClientName);
-		}
-		if (sourceEchoEnabled) {
-			NetworkManager.sendPacketToClient(sourcePacket, sourceClientName);
-		}
 	}
 
 	static String resolveDisplayRoleColor(String playerUuid) {
