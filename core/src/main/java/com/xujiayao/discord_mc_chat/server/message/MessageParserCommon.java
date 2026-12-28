@@ -44,13 +44,24 @@ final class MessageParserCommon {
 	}
 
 	static List<TextSegment> splitSegmentsByTimestamp(List<TextSegment> segments) {
+		return splitSegmentsByTimestamp(segments, Timing.server());
+	}
+
+	/** Capture the clock once per message, not per token or recipient. */
+	record Timing(Locale locale, ZoneId zone, long now, boolean local) {
+		static Timing server() {
+			return new Timing(getDmccLocale(), ZoneId.systemDefault(), Instant.now().getEpochSecond(), false);
+		}
+	}
+
+	static List<TextSegment> splitSegmentsByTimestamp(List<TextSegment> segments, Timing timing) {
 		return splitSegments(segments, DISCORD_TIMESTAMP_PATTERN, (segment, matcher) -> {
 			String timestamp;
 			try {
 				long epoch = Long.parseLong(matcher.group(1));
-				timestamp = "[" + formatDiscordTimestamp(epoch, matcher.group(2)) + "]";
+				timestamp = "[" + formatDiscordTimestamp(epoch, matcher.group(2), timing) + "]";
 			} catch (Exception ignored) {
-				timestamp = matcher.group();
+				return null;
 			}
 			TextSegment ts = TextSegmentUtils.copySegment(segment, timestamp);
 			ts.color = "yellow";
@@ -193,9 +204,13 @@ final class MessageParserCommon {
 	}
 
 	static String formatDiscordTimestamp(long epoch, String style) {
+		return formatDiscordTimestamp(epoch, style, Timing.server());
+	}
+
+	private static String formatDiscordTimestamp(long epoch, String style, Timing timing) {
 		Instant instant = Instant.ofEpochSecond(epoch);
-		Locale locale = getDmccLocale();
-		ZoneId zone = ZoneId.systemDefault();
+		Locale locale = timing.locale();
+		ZoneId zone = timing.zone();
 
 		if (style == null) {
 			style = "f";
@@ -209,16 +224,12 @@ final class MessageParserCommon {
 			case "s" -> SHORT_SHORT_DATE_TIME_FORMATTER.withLocale(locale).format(instant.atZone(zone));
 			case "S" -> SHORT_MEDIUM_DATE_TIME_FORMATTER.withLocale(locale).format(instant.atZone(zone));
 			case "F" -> FULL_SHORT_DATE_TIME_FORMATTER.withLocale(locale).format(instant.atZone(zone));
-			case "R" -> {
-				long now = Instant.now().getEpochSecond();
-				long diff = now - epoch;
-				yield formatRelativeTime(diff);
-			}
+			case "R" -> formatRelativeTime(timing.now() - epoch, timing);
 			default -> LONG_SHORT_DATE_TIME_FORMATTER.withLocale(locale).format(instant.atZone(zone));
 		};
 	}
 
-	private static String formatRelativeTime(long diffSeconds) {
+	private static String formatRelativeTime(long diffSeconds, Timing timing) {
 		boolean past = diffSeconds >= 0;
 		long abs = Math.abs(diffSeconds);
 
@@ -242,6 +253,23 @@ final class MessageParserCommon {
 		} else {
 			value = abs / 31536000;
 			unitKey = "year";
+		}
+
+		// A local renderer must not read a global translation table from a different login generation.
+		if (timing.local()) {
+			if ("zh".equals(timing.locale().getLanguage())) {
+				String unit = switch (unitKey) {
+					case "second" -> "秒";
+					case "minute" -> "分钟";
+					case "hour" -> "小时";
+					case "day" -> "天";
+					case "month" -> "个月";
+					default -> "年";
+				};
+				return value + unit + (past ? "前" : "后");
+			}
+			String amount = value + " " + unitKey + (value == 1 ? "" : "s");
+			return past ? amount + " ago" : "in " + amount;
 		}
 
 		String unitTranslationKey = String.format(
