@@ -12,6 +12,7 @@ import static com.xujiayao.discord_mc_chat.network.message.LocalRenderProfile.AL
 import static com.xujiayao.discord_mc_chat.network.message.TextSegment.toPlainText;
 import static com.xujiayao.discord_mc_chat.server.message.MinecraftMessageParser.notificationTokens;
 import static com.xujiayao.discord_mc_chat.server.message.MinecraftMessageParser.parseLocal;
+import static com.xujiayao.discord_mc_chat.server.message.MinecraftMessageParser.parseNotificationTokens;
 import static org.junit.jupiter.api.Assertions.*;
 
 class LocalBodyTest {
@@ -69,6 +70,28 @@ class LocalBodyTest {
 		StringBuilder many = new StringBuilder();
 		for (int i = 0; i < 40; i++) many.append("@u").append(i).append(' ');
 		assertEquals(32, notificationTokens(many.toString(), p).size());
+	}
+
+	@Test
+	void lookupRequestsHaveNoDisplayOrDiscordPayloadAndNeverMatchPrefixes() {
+		var group = parseNotificationTokens(List.of("@EVERYONE", "@here", "@everyone"));
+		assertTrue(group.mentionEveryone());
+		assertEquals("", group.discordContent());
+		assertTrue(group.minecraftSegments().isEmpty());
+		assertTrue(group.mentionedPlayerUuids().isEmpty());
+		var invalid = parseNotificationTokens(List.of("@everyone trailing", "@everyone中", "@here!", "@here\n", "@unknown @everyone",
+				"@here " + URL, "@" + "a".repeat(101), "@", "not a token"));
+		assertFalse(invalid.mentionEveryone());
+		assertTrue(invalid.mentionedPlayerUuids().isEmpty());
+		assertFalse(parseNotificationTokens(java.util.Collections.nCopies(33, "@everyone")).mentionEveryone());
+	}
+
+	@Test
+	void notificationCandidatesUseTheOriginalWordBoundaries() {
+		for (String raw : List.of("@everyone中", "x__@everyone__", "@@here", "@here@other", "\\@everyone", URL)) {
+			assertFalse(MinecraftMessageParser.parsePublicChat(raw, false, false, true).mentionEveryone(), raw);
+		}
+		assertTrue(MinecraftMessageParser.parsePublicChat("**@here**", false, false, true).mentionEveryone());
 	}
 
 	@Test

@@ -41,7 +41,6 @@ import java.util.regex.Pattern;
  */
 public final class MinecraftMessageParser {
 
-	private static final Pattern SIMPLE_MENTION_PATTERN = Pattern.compile("(?<![A-Za-z0-9_])@([A-Za-z0-9_]+)(?![A-Za-z0-9_])");
 	private static final Pattern NOTIFICATION_WORD = Pattern.compile("@[A-Za-z0-9_]{1,32}+");
 	private static final Pattern DISCORD_ALIAS_EMOJI_PATTERN = Pattern.compile("(?<![A-Za-z0-9_]):([A-Za-z0-9_+\\-]+):(?![A-Za-z0-9_])");
 
@@ -157,7 +156,7 @@ public final class MinecraftMessageParser {
 		String discordContent = parseForDiscord(source, links, context, parseDiscordMentions, parseDiscordCustomEmojis);
 
 		boolean mentions = relay && ConfigManager.getBoolean("message_parsing.minecraft_relay.mentions", false);
-		if (notifySource && !mentions) {
+		if (notifySource || mentions) {
 			// Never run this scan on the display segments: they may contain injected names and labels.
 			int cursor = 0;
 			for (var link : links) {
@@ -174,7 +173,28 @@ public final class MinecraftMessageParser {
 				ConfigManager.getBoolean("message_parsing.minecraft_relay.timestamps", false) ? Timing.server() : null,
 				I18nManager.getDmccTranslation("discord.message_parser.click_to_open_link"))) : List.of(new TextSegment(source));
 
-		return new ParsedMessage(discordContent, segments, context.mentionedPlayerUuids, context.mentionEveryone);
+		return new ParsedMessage(discordContent, segments, Set.copyOf(context.mentionedPlayerUuids), context.mentionEveryone);
+	}
+
+	/** Resolve each source-only request token as one complete alias. Never reparse it as chat. */
+	public static ParsedMessage parseNotificationTokens(List<String> tokens) {
+		MentionContext context = new MentionContext();
+		if (tokens != null && tokens.size() <= 32) {
+			for (String token : tokens) {
+				if (token == null || token.length() < 2 || token.length() > 101 || token.charAt(0) != '@'
+						|| token.indexOf('@', 1) >= 0 || token.chars().anyMatch(Character::isISOControl)
+						|| !ChatLinks.scan(token).isEmpty()) continue;
+				String alias = token.substring(1).toLowerCase(Locale.ROOT);
+				if (alias.equals("here") || alias.equals("everyone")) {
+					context.mentionEveryone = true;
+				} else {
+					context.ensureMentionTables();
+					MentionTarget target = context.allMentionByAlias.get(alias);
+					if (target != null) context.collect(target);
+				}
+			}
+		}
+		return new ParsedMessage("", List.of(), Set.copyOf(context.mentionedPlayerUuids), context.mentionEveryone);
 	}
 
 	private static String parseForDiscord(String raw,
@@ -245,8 +265,7 @@ public final class MinecraftMessageParser {
 	private static void collectTokens(String text, LocalDirectory directory, Map<String, String> tokens) {
 		Matcher word = NOTIFICATION_WORD.matcher(text);
 		for (int i = 0; i < text.length() && tokens.size() < 32; i++) {
-			if (text.charAt(i) != '@' || !isMentionStartBoundary(text, i)) continue;
-			if (i > 0 && "@<\\/".indexOf(text.charAt(i - 1)) >= 0) continue;
+			if (!notificationStart(text, i)) continue;
 			MentionMatch known = directory.match(text, i + 1);
 			int end;
 			if (known != null) {
@@ -518,7 +537,6 @@ public final class MinecraftMessageParser {
 					TextSegment mention = TextSegmentUtils.copySegment(segment, "[@" + match.target.displayName + "]");
 					mention.color = match.target.color;
 					out.add(mention);
-					context.collect(match.target);
 
 					i = match.endExclusive;
 					cursor = i;
@@ -767,16 +785,13 @@ public final class MinecraftMessageParser {
 			}
 		}
 
-		// A region instead of a copied substring: both start the match right after the '@'.
-		Matcher simple = SIMPLE_MENTION_PATTERN.matcher(text).region(contentStart - 1, text.length());
-		if (simple.lookingAt()) {
-			String token = simple.group(1).toLowerCase(Locale.ROOT);
-			MentionTarget fallback = context.allMentionByAlias.get(token);
-			if (fallback != null) {
-				return new MentionMatch(fallback, contentStart + token.length());
-			}
-		}
+		// Do not retry with ASCII-only boundaries: '@everyone中' is not a group mention.
 		return null;
+	}
+
+	private static boolean notificationStart(String text, int i) {
+		return text.charAt(i) == '@' && isMentionStartBoundary(text, i)
+				&& (i == 0 || "@<\\/".indexOf(text.charAt(i - 1)) < 0);
 	}
 
 	private static boolean isMentionStartBoundary(String text, int atIndex) {
@@ -815,10 +830,6 @@ public final class MinecraftMessageParser {
 		MentionMatch match(String text, int start);
 
 		boolean hasEmoji(String name, String alias);
-
-		default void collect(MentionTarget target) {
-			// Display-only directories must not grant delivery or notification rights.
-		}
 	}
 
 	private record LocalDirectory(LocalRenderProfile profile) implements BodyDirectory {
@@ -889,8 +900,7 @@ public final class MinecraftMessageParser {
 			return findMentionMatch(text, start, this);
 		}
 
-		@Override
-		public void collect(MentionTarget target) {
+		private void collect(MentionTarget target) {
 			mentionedPlayerUuids.addAll(target.linkedMinecraftUuids);
 			if (target.type == MentionType.EVERYONE_HERE) mentionEveryone = true;
 			// Most messages mention no roles. Expand only referenced roles and reuse the same link snapshot.
@@ -903,9 +913,9 @@ public final class MinecraftMessageParser {
 
 		void collectTargets(String text) {
 			for (int i = 0; i < text.length(); i++) {
-				if (text.charAt(i) != '@' || !isMentionStartBoundary(text, i)) continue;
+				if (!notificationStart(text, i)) continue;
 				var found = match(text, i + 1);
-				if (found == null) continue;
+				if (found == null || (found.endExclusive < text.length() && text.charAt(found.endExclusive) == '@')) continue;
 				collect(found.target);
 				i = found.endExclusive - 1;
 			}
