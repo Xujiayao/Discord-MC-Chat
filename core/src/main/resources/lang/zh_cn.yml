@@ -261,6 +261,8 @@ discord:
 
 server:
   discord_init_failed: "初始化 Discord 管理器失败。正在中止 DMCC 服务端启动。"
+  render_profile_failed: "本服聊天显示词典刷新失败，暂时只使用基础解析设置：{}"
+  render_profile_send_failed: "本服聊天显示词典下发失败，将在下次刷新时重试：{}"
   startup_interrupted: "DMCC 服务端启动被中断。"
   network:
     listening: "DMCC 服务端正在监听端口 {}。"

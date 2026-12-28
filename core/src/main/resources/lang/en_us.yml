@@ -262,6 +262,8 @@ discord:
 
 server:
   discord_init_failed: "Failed to initialize Discord Manager. Aborting DMCC Server startup."
+  render_profile_failed: "Could not refresh the chat display directory; using base settings: {}"
+  render_profile_send_failed: "Could not distribute the chat display directory; retrying on the next refresh: {}"
   startup_interrupted: "DMCC Server startup was interrupted."
   network:
     listening: "DMCC Server is now listening on port {}."
