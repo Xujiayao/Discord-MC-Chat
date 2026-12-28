@@ -559,7 +559,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 		if (discordId == null || discordId.isBlank()) {
 			return "white";
 		}
-		return DiscordMessageParser.getRoleColorHex(DiscordManager.retrieveMember(discordId));
+		return DiscordMessageParser.getRoleColorHex(DiscordManager.cachedMember(discordId));
 	}
 
 	private boolean isConsoleForwardingEnabledForClient(String serverName) {

@@ -113,6 +113,12 @@ public final class NetworkManager {
 		});
 	}
 
+	/** Capture the actual live connections before asynchronous processing, not just reusable server names. */
+	public static List<Channel> chatDestinations(String source) {
+		return clientChannels.entrySet().stream().filter(entry -> !entry.getValue().equals(source))
+				.map(Map.Entry::getKey).filter(Channel::isActive).toList();
+	}
+
 	public static void addClientChannel(Channel channel, String name) {
 		clientChannels.put(channel, name);
 		clientConnectedAt.put(name, System.currentTimeMillis());

@@ -62,14 +62,12 @@ final class PublicChatDispatcher implements AutoCloseable {
 	void submit(String source, Channel channel, PlayerChatRoute route, PublicPlayerChat chat) {
 		if (chat.id == null || chat.author == null || chat.body == null || chat.body.isBlank() || !route.key().equals(chat.route)) return;
 		if (!route.publish()) return;
+		long start = System.nanoTime();
+		List<Channel> destinations = route.relay() ? NetworkManager.chatDestinations(source) : List.of();
 		try {
 			worker.execute(() -> {
 				if (!claim(source, chat.id)) return;
-				try {
-					deliver(source, channel, route, chat);
-				} catch (RuntimeException e) {
-					LOGGER.error(I18nManager.getDmccTranslation("server.network.packet_handler_failed", source, "PublicPlayerChat"), e);
-				}
+				guard(source, () -> deliver(source, channel, route, chat, start, destinations));
 			});
 		} catch (RejectedExecutionException busy) {
 			LOGGER.warn(I18nManager.getDmccTranslation("server.network.chat_busy"));
@@ -83,28 +81,39 @@ final class PublicChatDispatcher implements AutoCloseable {
 		return true;
 	}
 
-	private void deliver(String source, Channel channel, PlayerChatRoute route, PublicPlayerChat chat) {
-		Targets targets = Targets.forEvent(route, chat.replay, ConfigManager.getBoolean("account_linking.mention_notifications.enable", false)
+	private void guard(String source, Runnable action) {
+		if (worker.isShutdown()) return;
+		try {
+			action.run();
+		} catch (RuntimeException e) {
+			LOGGER.error(I18nManager.getDmccTranslation("server.network.packet_handler_failed", source, "PublicPlayerChat"), e);
+		}
+	}
+
+	private void deliver(String source, Channel channel, PlayerChatRoute route, PublicPlayerChat chat, long start, List<Channel> destinations) {
+		Targets targets = Targets.forEvent(route, chat.replay || !fresh(start), ConfigManager.getBoolean("account_linking.mention_notifications.enable", false)
 				&& ConfigManager.getBoolean("message_parsing.minecraft_relay.mentions", false));
-		var parsed = MinecraftMessageParser.parsePublicChat(chat.body, targets.discord(), targets.relay(), targets.sourceNotice());
+		var parsed = MinecraftMessageParser.parsePublicChat(chat.body, targets.discord(), !destinations.isEmpty(), targets.sourceNotice());
 		if (worker.isShutdown()) return;
 		boolean mentioned = parsed.mentionEveryone() || !parsed.mentionedPlayerUuids().isEmpty();
 		String style = ConfigManager.getString("account_linking.mention_notifications.style", "title");
-		if (targets.sourceNotice() && mentioned && channel.isActive()) {
-			channel.writeAndFlush(new SourceMentionNotice(chat.id, MinecraftMessageParser.getMentionNotificationText(chat.displayName),
-					style, parsed.mentionedPlayerUuids(), parsed.mentionEveryone()));
+		if (targets.sourceNotice() && mentioned && channel.isActive() && fresh(start)) {
+			guard(source, () -> channel.writeAndFlush(new SourceMentionNotice(chat.id, MinecraftMessageParser.getMentionNotificationText(chat.displayName),
+					style, parsed.mentionedPlayerUuids(), parsed.mentionEveryone())));
 		}
-		if (targets.relay()) {
+		if (!destinations.isEmpty()) guard(source, () -> {
 			var relay = new MinecraftRelayPacket(MinecraftMessageParser.buildUserMessageSegments(source, chat.displayName,
 					ServerHandler.resolveDisplayRoleColor(chat.author.toString()), parsed.minecraftSegments()));
-			if (targets.relayNotice() && mentioned) {
+			if (targets.relayNotice() && mentioned && fresh(start) && channel.isActive()) {
 				relay.mentionNotificationText = MinecraftMessageParser.getMentionNotificationText(chat.displayName);
 				relay.mentionNotificationStyle = style;
 				relay.mentionedPlayerUuids = List.copyOf(parsed.mentionedPlayerUuids());
 				relay.mentionEveryone = parsed.mentionEveryone();
 			}
-			if (!worker.isShutdown()) NetworkManager.broadcastToClientsExcept(relay, source);
-		}
+			for (Channel destination : destinations) {
+				if (destination.isActive()) guard(source, () -> destination.writeAndFlush(relay));
+			}
+		});
 		if (targets.discord() && !worker.isShutdown()) {
 			DiscordManager.sendPublicPlayerChat(source, route.discordId(), Map.of(
 					"player_uuid", chat.author.toString(), "player_name", chat.playerName, "display_name", chat.displayName,
@@ -113,6 +122,7 @@ final class PublicChatDispatcher implements AutoCloseable {
 	}
 
 	@Override public void close() {
-		worker.shutdownNow();
+		int cancelled = worker.shutdownNow().size();
+		if (cancelled > 0) LOGGER.warn(I18nManager.getDmccTranslation("client.pending_queue.discarded_shutdown", cancelled));
 	}
 }

@@ -361,6 +361,17 @@ public final class DiscordManager {
 		return null;
 	}
 
+	/** Never block a chat delivery or an event loop for a cosmetic role color. */
+	public static Member cachedMember(String id) {
+		JDA api = jda;
+		if (api == null) return null;
+		for (var guild : api.getGuilds()) {
+			var member = guild.getMemberById(id);
+			if (member != null) return member;
+		}
+		return null;
+	}
+
 	public static List<Member> getAllMembers() {
 		if (jda == null) {
 			return List.of();
