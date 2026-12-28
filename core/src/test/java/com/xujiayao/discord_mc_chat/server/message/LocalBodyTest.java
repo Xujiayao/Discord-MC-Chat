@@ -10,6 +10,7 @@ import java.util.Set;
 
 import static com.xujiayao.discord_mc_chat.network.message.LocalRenderProfile.ALL;
 import static com.xujiayao.discord_mc_chat.network.message.TextSegment.toPlainText;
+import static com.xujiayao.discord_mc_chat.server.message.MinecraftMessageParser.notificationTokens;
 import static com.xujiayao.discord_mc_chat.server.message.MinecraftMessageParser.parseLocal;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -47,6 +48,27 @@ class LocalBodyTest {
 			assertFalse(sourceOnly.mentionEveryone());
 			assertTrue(sourceOnly.mentionedPlayerUuids().isEmpty());
 		}
+	}
+
+	@Test
+	void notificationLookupCarriesOnlyDistinctTokensEvenWithVisualMentionsDisabled() {
+		String raw = "Private words @Test User, @test! @TEST user @Unknown trailing words @here @everyone";
+		assertEquals(List.of("@Test User", "@test", "@Unknown", "@here", "@everyone"), notificationTokens(raw, profile(0)));
+		assertEquals(List.of("@Test", "@Unknown", "@here", "@everyone"), notificationTokens(raw, LocalRenderProfile.plain(0)));
+		assertEquals(List.of("@Before", "@After"), notificationTokens("@Before [@everyone](<" + URL + ">), "
+				+ URL + " @After", profile(ALL)));
+	}
+
+	@Test
+	void notificationLookupDoesNotExposeSentencesOrPartialWords() {
+		var p = profile(ALL);
+		for (String raw : List.of("user@example.invalid text@Test", "前@Test", "@Test中", "@Test@Other",
+				"@@everyone", "<@123>", "\\@here", "/@Test", URL, "@" + "x".repeat(33), "@Test" + " ".repeat(4096))) {
+			assertTrue(notificationTokens(raw, p).isEmpty(), raw);
+		}
+		StringBuilder many = new StringBuilder();
+		for (int i = 0; i < 40; i++) many.append("@u").append(i).append(' ');
+		assertEquals(32, notificationTokens(many.toString(), p).size());
 	}
 
 	@Test

@@ -25,6 +25,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -41,6 +42,7 @@ import java.util.regex.Pattern;
 public final class MinecraftMessageParser {
 
 	private static final Pattern SIMPLE_MENTION_PATTERN = Pattern.compile("(?<![A-Za-z0-9_])@([A-Za-z0-9_]+)(?![A-Za-z0-9_])");
+	private static final Pattern NOTIFICATION_WORD = Pattern.compile("@[A-Za-z0-9_]{1,32}+");
 	private static final Pattern DISCORD_ALIAS_EMOJI_PATTERN = Pattern.compile("(?<![A-Za-z0-9_]):([A-Za-z0-9_+\\-]+):(?![A-Za-z0-9_])");
 
 	private static final Pattern MESSAGE_PLACEHOLDER_PATTERN = Pattern.compile("\\{message}");
@@ -220,6 +222,47 @@ public final class MinecraftMessageParser {
 		}
 		rebuilt.append(out.substring(cursor));
 		return rebuilt.toString();
+	}
+
+	/**
+	 * Minimal input for a source-only notification lookup. Never send the containing sentence or
+	 * synthesize an alias from adjacent words. The hub still resolves each token independently.
+	 * This does not depend on whether the sender enabled visual mention highlighting.
+	 */
+	public static List<String> notificationTokens(String raw, LocalRenderProfile profile) {
+		if (raw == null || raw.length() > 4096 || raw.indexOf('@') < 0) return List.of();
+		LocalDirectory directory = new LocalDirectory(profile);
+		Map<String, String> tokens = new LinkedHashMap<>();
+		int cursor = 0;
+		for (var link : ChatLinks.scan(raw)) {
+			collectTokens(raw.substring(cursor, link.start()), directory, tokens);
+			cursor = link.end();
+		}
+		collectTokens(raw.substring(cursor), directory, tokens);
+		return List.copyOf(tokens.values());
+	}
+
+	private static void collectTokens(String text, LocalDirectory directory, Map<String, String> tokens) {
+		Matcher word = NOTIFICATION_WORD.matcher(text);
+		for (int i = 0; i < text.length() && tokens.size() < 32; i++) {
+			if (text.charAt(i) != '@' || !isMentionStartBoundary(text, i)) continue;
+			if (i > 0 && "@<\\/".indexOf(text.charAt(i - 1)) >= 0) continue;
+			MentionMatch known = directory.match(text, i + 1);
+			int end;
+			if (known != null) {
+				end = known.endExclusive;
+			} else if (word.region(i, text.length()).lookingAt()) {
+				end = word.end();
+			} else {
+				continue;
+			}
+			if (end < text.length() && (isWordChar(text.charAt(end)) || text.charAt(end) == '@')) continue;
+			String token = text.substring(i, end);
+			if (token.indexOf('@', 1) < 0 && token.chars().noneMatch(Character::isISOControl)) {
+				tokens.putIfAbsent(token.toLowerCase(Locale.ROOT), token);
+			}
+			i = end - 1;
+		}
 	}
 
 	/** Render a display copy using just the supplied snapshot, without lookups or notification grants. */
