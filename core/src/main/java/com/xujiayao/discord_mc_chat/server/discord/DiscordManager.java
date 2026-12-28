@@ -461,7 +461,7 @@ public final class DiscordManager {
 
 	public static void sendPublicPlayerChat(String clientName, String channelId, Map<String, String> placeholders) {
 		TextChannel channel = playerChatChannel();
-		if (channel != null && channel.getId().equals(channelId)) sendUserMessage(clientName, channelId, channel, placeholders);
+		if (channel != null && channel.getId().equals(channelId)) sendUserMessage(clientName, channel, placeholders);
 	}
 
 	/**
@@ -480,10 +480,10 @@ public final class DiscordManager {
 		if ("player.command".equals(channelNode) && !tryAcquirePlayerCommandRateLimitPermit()) {
 			return;
 		}
-		sendUserMessage(clientName, channelIdentifier, channel, placeholders);
+		sendUserMessage(clientName, channel, placeholders);
 	}
 
-	private static void sendUserMessage(String clientName, String channelIdentifier, TextChannel channel, Map<String, String> placeholders) {
+	private static void sendUserMessage(String clientName, TextChannel channel, Map<String, String> placeholders) {
 		try {
 			JsonNode node = I18nManager.getCustomMessages().path("minecraft_to_discord").path("user_message");
 			if (node.isMissingNode() || node.isNull()) {
@@ -520,7 +520,7 @@ public final class DiscordManager {
 				String avatarUrl = resolveWebhookAvatarUrl(clientName, placeholders);
 				sendWebhookMessage(channel, username, avatarUrl, content);
 			} else {
-				sendToChannelOrWebhook(channel, channelIdentifier, clientName, content);
+				sendToChannelOrWebhook(channel, clientName, content);
 			}
 		} catch (Exception e) {
 			LOGGER.error(I18nManager.getDmccTranslation("discord.manager.broadcast_failed", e.getLocalizedMessage()), e);
@@ -530,11 +530,12 @@ public final class DiscordManager {
 	/**
 	 * Sends as the client's webhook identity in standalone mode, as the bot user otherwise.
 	 */
-	private static void sendToChannelOrWebhook(TextChannel channel, String channelIdentifier, String clientName, String content) {
+	private static void sendToChannelOrWebhook(TextChannel channel, String clientName, String content) {
 		if ("standalone".equals(ModeManager.getMode())) {
 			sendWebhookMessage(channel, clientName, getClientAvatarUrl(clientName), content);
 		} else {
-			sendBotMessage(channelIdentifier, content);
+			// This destination was already resolved. Reinterpreting its ID as a name can redirect a chat line.
+			sendBotMessage(channel, content);
 		}
 	}
 
@@ -582,7 +583,7 @@ public final class DiscordManager {
 				}
 			}
 
-			sendToChannelOrWebhook(channel, channelIdentifier, clientName, message);
+			sendToChannelOrWebhook(channel, clientName, message);
 		} catch (Exception e) {
 			LOGGER.error(I18nManager.getDmccTranslation("discord.manager.broadcast_failed", e.getLocalizedMessage()), e);
 		}
@@ -996,7 +997,10 @@ public final class DiscordManager {
 	}
 
 	public static void sendBotMessage(String channelIdentifier, String content) {
-		TextChannel channel = getTextChannel(channelIdentifier);
+		sendBotMessage(getTextChannel(channelIdentifier), content);
+	}
+
+	private static void sendBotMessage(TextChannel channel, String content) {
 		if (channel != null) {
 			channel.sendMessage(content)
 					.setAllowedMentions(getAllowedMentions())
