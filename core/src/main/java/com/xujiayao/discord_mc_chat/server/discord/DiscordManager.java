@@ -102,6 +102,8 @@ public final class DiscordManager {
 	private static final Set<String> CONSOLE_FORWARDING_DISABLED_CLIENTS = ConcurrentHashMap.newKeySet();
 	private static final Pattern EMOJI_ALIAS_PATTERN = Pattern.compile("(:[^:]+:)");
 	private static JDA jda;
+	// Pin by ID for the lifetime of this hub, including reconnects and display directory updates.
+	private static volatile PlayerChatBinding playerChat = PlayerChatBinding.DISABLED;
 
 	private DiscordManager() {
 	}
@@ -227,6 +229,7 @@ public final class DiscordManager {
 				// link list really means "unlinked".
 				NicknameSyncManager.start();
 				NicknameSyncManager.sweepAll();
+				playerChat = resolvePlayerChat(jda, ConfigManager.getString("broadcasts.minecraft_to_discord.player.chat", ""));
 				return true;
 			} catch (Exception e) {
 				LOGGER.error(I18nManager.getDmccTranslation("discord.manager.commands_failed"), e);
@@ -396,17 +399,69 @@ public final class DiscordManager {
 		return collectFromGuilds(Guild::getEmojis, RichCustomEmoji::getId);
 	}
 
-	/** Resolve at login, so an outage cannot silently retarget queued player chat to a different channel. */
+	/** A read-only channel may still supply incoming events; only a writable channel is a destination. */
+	record PlayerChatBinding(String id, boolean writable) {
+		static final PlayerChatBinding DISABLED = new PlayerChatBinding("", false);
+
+		String destination() {
+			return writable ? id : "";
+		}
+
+		boolean accepts(String channelId) {
+			return !id.isEmpty() && id.equals(channelId);
+		}
+	}
+
 	public static String playerChatChannelId() {
-		String configured = ConfigManager.getString("broadcasts.minecraft_to_discord.player.chat", "");
-		TextChannel channel = configured.isBlank() ? null : getTextChannel(configured);
-		return channel == null ? "" : channel.getId();
+		return playerChat.destination();
+	}
+
+	static boolean isPlayerChatSource(JDA source, String channelId) {
+		return playerChat.accepts(channelId) && source == jda;
+	}
+
+	static PlayerChatBinding resolvePlayerChat(JDA api, String configured) {
+		String target = configured.trim();
+		if (target.isEmpty()) return PlayerChatBinding.DISABLED;
+
+		TextChannel channel;
+		if (target.chars().allMatch(Character::isDigit)) {
+			// Never fall back to a numeric *name*, even if the selected ID no longer exists.
+			try {
+				channel = api.getTextChannelById(target);
+			} catch (IllegalArgumentException invalidId) {
+				channel = null;
+			}
+		} else {
+			List<TextChannel> matches = api.getTextChannelsByName(target, true);
+			if (matches.size() > 1) {
+				LOGGER.error(I18nManager.getDmccTranslation("discord.manager.player_chat_ambiguous", target));
+				return PlayerChatBinding.DISABLED;
+			}
+			channel = matches.isEmpty() ? null : matches.getFirst();
+		}
+		if (channel == null) {
+			LOGGER.error(I18nManager.getDmccTranslation("discord.manager.channel_not_found", target));
+			return PlayerChatBinding.DISABLED;
+		}
+		if (!channel.canTalk()) {
+			LOGGER.error(I18nManager.getDmccTranslation("discord.manager.channel_cannot_talk", target));
+			return new PlayerChatBinding(channel.getId(), false);
+		}
+		return new PlayerChatBinding(channel.getId(), true);
+	}
+
+	static TextChannel playerChatChannel() {
+		String id = playerChatChannelId();
+		JDA api = jda;
+		if (id.isEmpty() || api == null || api.getStatus() != JDA.Status.CONNECTED) return null;
+		TextChannel channel = api.getTextChannelById(id);
+		return channel != null && channel.canTalk() ? channel : null;
 	}
 
 	public static void sendPublicPlayerChat(String clientName, String channelId, Map<String, String> placeholders) {
-		if (jda == null || channelId.isBlank()) return;
-		TextChannel channel = jda.getTextChannelById(channelId);
-		if (channel != null && channel.canTalk()) sendUserMessage(clientName, channelId, channel, placeholders);
+		TextChannel channel = playerChatChannel();
+		if (channel != null && channel.getId().equals(channelId)) sendUserMessage(clientName, channelId, channel, placeholders);
 	}
 
 	/**
@@ -1245,6 +1300,7 @@ public final class DiscordManager {
 	}
 
 	public static void shutdown() {
+		playerChat = PlayerChatBinding.DISABLED;
 		BotPresenceManager.shutdown();
 		ChannelUpdateManager.shutdown();
 		NicknameSyncManager.shutdown();
@@ -1272,6 +1328,7 @@ public final class DiscordManager {
 	 * kept because they stay valid across a reconnect.
 	 */
 	private static void clearCaches() {
+		playerChat = PlayerChatBinding.DISABLED;
 		RESOLVED_USERS.clear();
 		UNRESOLVED_USERS.clear();
 		UNRESOLVED_MEMBERS.clear();

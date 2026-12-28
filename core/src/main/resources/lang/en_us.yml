@@ -214,6 +214,7 @@ discord:
     channel_update_failed: "Failed to update Discord channel metadata: {}"
     channel_identifier_missing: "Discord channel is not configured for {}."
     channel_not_found: "Discord channel not found: \"{}\""
+    player_chat_ambiguous: "Multiple Discord channels match \"{}\". Player chat is disabled for Discord. Configure a channel ID and reload DMCC."
     channel_cannot_talk: "Cannot send messages in Discord text channel: \"{}\""
     insufficient_permission: "Discord bot has insufficient permissions in channel {}: \"{}\""
     broadcast_failed: "Failed to broadcast message to Discord channel. Reason: {}"

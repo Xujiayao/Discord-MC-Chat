@@ -213,6 +213,7 @@ discord:
     channel_update_failed: "更新 Discord 频道元数据失败：{}"
     channel_identifier_missing: "未为 {} 配置 Discord 频道。"
     channel_not_found: "未找到 Discord 频道：\"{}\""
+    player_chat_ambiguous: "有多个 Discord 频道名为“{}”，已停用与 Discord 的玩家聊天转发。请改用频道 ID 并重新加载 DMCC。"
     channel_cannot_talk: "无法在 Discord 文字频道中发送消息：\"{}\""
     insufficient_permission: "Discord 机器人在频道 {} 中权限不足：\"{}\""
     broadcast_failed: "无法将消息广播到 Discord 频道。原因：{}"

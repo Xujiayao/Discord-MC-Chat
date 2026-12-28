@@ -1,9 +1,7 @@
 package com.xujiayao.discord_mc_chat.server.discord;
 
-import com.xujiayao.discord_mc_chat.config.ConfigManager;
 import com.xujiayao.discord_mc_chat.network.message.LocalRenderProfile;
 import com.xujiayao.discord_mc_chat.server.linking.LinkedAccountManager;
-import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.Role;
@@ -20,8 +18,8 @@ public final class CachedChatDirectory {
 
 	public static LocalRenderProfile snapshot(LocalRenderProfile settings) {
 		if (!settings.mentions() && !settings.customEmojis()) return settings.withoutDirectory();
-		TextChannel channel = chatChannel();
-		if (channel == null || !channel.canTalk()) return settings.withoutDirectory();
+		TextChannel channel = DiscordManager.playerChatChannel();
+		if (channel == null) return settings.withoutDirectory();
 
 		Guild guild = channel.getGuild();
 		DisplayDirectory directory = new DisplayDirectory();
@@ -58,16 +56,5 @@ public final class CachedChatDirectory {
 			}
 		}
 		return directory.build(settings);
-	}
-
-	private static TextChannel chatChannel() {
-		JDA jda = DiscordManager.getJda();
-		if (jda == null || jda.getStatus() != JDA.Status.CONNECTED) return null;
-		String target = ConfigManager.getString("broadcasts.minecraft_to_discord.player.chat", "").trim();
-		if (target.isEmpty()) return null;
-		// Match the sender's name-before-ID lookup, but do not guess a guild when the name repeats.
-		List<TextChannel> named = jda.getTextChannelsByName(target, true);
-		if (!named.isEmpty()) return named.size() == 1 ? named.getFirst() : null;
-		return target.chars().allMatch(Character::isDigit) ? jda.getTextChannelById(target) : null;
 	}
 }
