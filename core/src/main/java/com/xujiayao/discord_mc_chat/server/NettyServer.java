@@ -50,6 +50,7 @@ final class NettyServer {
 	}
 
 	int start() {
+		RenderProfiles.start();
 		bossGroup = new MultiThreadIoEventLoopGroup(1,
 				ExecutorServiceUtils.newThreadFactory("DMCC-NettyServer-Boss"),
 				NioIoHandler.newFactory());
@@ -98,6 +99,7 @@ final class NettyServer {
 	}
 
 	private void shutdownEventLoopGroups() {
+		RenderProfiles.stop();
 		EventLoopGroup worker = workerGroup;
 		EventLoopGroup boss = bossGroup;
 		// Clearing the fields keeps this method idempotent (e.g. the failed-start path followed by stop()).

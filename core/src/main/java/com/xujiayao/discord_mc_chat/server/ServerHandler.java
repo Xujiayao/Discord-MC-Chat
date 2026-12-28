@@ -13,6 +13,7 @@ import com.xujiayao.discord_mc_chat.network.packets.AuthPackets.ChallengePacket;
 import com.xujiayao.discord_mc_chat.network.packets.AuthPackets.DisconnectPacket;
 import com.xujiayao.discord_mc_chat.network.packets.AuthPackets.HandshakePacket;
 import com.xujiayao.discord_mc_chat.network.packets.AuthPackets.LoginSuccessPacket;
+import com.xujiayao.discord_mc_chat.network.packets.ChatPackets;
 import com.xujiayao.discord_mc_chat.network.packets.CommandPackets;
 import com.xujiayao.discord_mc_chat.network.packets.EventPackets.ConsoleLogBatchPacket;
 import com.xujiayao.discord_mc_chat.network.packets.EventPackets.MinecraftEventPacket;
@@ -96,6 +97,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 	private boolean initialOpSyncDone = false;
 	private int authFailureCount = 0;
 	private String clientName;
+	private PlayerChatRoute chatRoute;
 
 	ServerHandler(NettyServer server) {
 		this.server = server;
@@ -250,6 +252,10 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 		} else {
 			switch (packet) {
 				case HandshakePacket p -> {
+					if (p.chatProtocol != ChatPackets.PROTOCOL) {
+						reject(ctx, p.serverName, "server.network.disconnect_reasons.version_mismatch", "Chat", p.chatProtocol, ChatPackets.PROTOCOL);
+						return;
+					}
 					if ("single_server".equals(ModeManager.getMode())) {
 						if (!"Internal".equals(p.serverName)) {
 							reject(ctx, p.serverName, "server.network.disconnect_reasons.single_server_mode", p.serverName);
@@ -299,19 +305,19 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 					String correctHash = CryptUtils.sha256(this.expectedNonce + server.getSharedSecret());
 
 					if (correctHash.equals(p.hash)) {
+						chatRoute = PlayerChatRoute.configured(clientName);
 						this.authenticated = true;
-
-						NetworkManager.addClientChannel(ctx.channel(), clientName);
 
 						LOGGER.info(I18nManager.getDmccTranslation("server.network.auth_success", clientName));
 						boolean consoleForwardingEnabled = isConsoleForwardingEnabledForClient(clientName);
 						ctx.writeAndFlush(new LoginSuccessPacket(
 								ConfigManager.getString("language"),
-								ConfigManager.getBoolean("message_parsing.overwrite_minecraft_source_messages"),
+								chatRoute.key(), chatRoute.publish(), chatRoute.sourceAlerts(), RenderProfiles.current(),
 								consoleForwardingEnabled,
 								ConfigManager.getBoolean("account_linking.require_linking.enable", false),
 								ConfigManager.getString("account_linking.require_linking.unlinked_player_action", "none")
 						));
+						NetworkManager.addClientChannel(ctx.channel(), clientName);
 						if (consoleForwardingEnabled) {
 							DiscordManager.sendConsoleForwardingStatusMessage(clientName, true);
 						}
