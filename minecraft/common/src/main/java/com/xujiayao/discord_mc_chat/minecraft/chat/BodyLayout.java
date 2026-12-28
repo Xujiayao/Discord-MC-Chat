@@ -8,6 +8,7 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.contents.PlainTextContents;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -101,6 +102,29 @@ final class BodyLayout {
 		return true;
 	}
 
+	/**
+	 * Negative check for an already correlated outgoing message, not a way to discover one. A formatter
+	 * may recolor and reconstruct literals; only whole consecutive parts count, never a substring of a
+	 * player name, hover text, translated argument, etc. This looser check is NOT used for editing.
+	 */
+	boolean containsBody(BodyLayout expected, UUID author) {
+		if (expected == null) return false;
+		for (int start = 0; start <= parts.size() - expected.parts.size(); start++) {
+			boolean match = true;
+			for (int j = 0; j < expected.parts.size(); j++) {
+				Part actual = parts.get(start + j);
+				Part wanted = expected.parts.get(j);
+				if (author.equals(actual.entity) && !author.equals(wanted.entity)
+						|| actual.contents != wanted.contents && (actual.literal == null || !actual.literal.equals(wanted.literal))) {
+					match = false;
+					break;
+				}
+			}
+			if (match) return true;
+		}
+		return false;
+	}
+
 	private boolean cut(int right) {
 		if (right <= 0 || right >= parts.size()) return false;
 		String before = parts.get(right - 1).literal;
@@ -111,6 +135,7 @@ final class BodyLayout {
 
 	IdentityHashMap<ComponentContents, LocalBodyText> edits(LocalRenderProfile profile) {
 		IdentityHashMap<ComponentContents, LocalBodyText> result = new IdentityHashMap<>();
+		long now = Instant.now().getEpochSecond();
 		int runs = 0;
 		int output = 0;
 		int brackets = 0;
@@ -127,7 +152,7 @@ final class BodyLayout {
 			}
 			if (part.locked || inLabel || brackets != 0) continue;
 			if (cut(i + 1) && text.contains("]")) continue;
-			LocalBodyText edit = LocalBodyText.parse(text, cut(i), cut(i + 1), profile);
+			LocalBodyText edit = LocalBodyText.parse(text, cut(i), cut(i + 1), profile, now);
 			if (edit == null) continue;
 			for (LocalBodyText.Run run : edit.runs()) {
 				if (++runs > MAX_RUNS || run.text().length() > MAX_OUTPUT - output) return new IdentityHashMap<>();

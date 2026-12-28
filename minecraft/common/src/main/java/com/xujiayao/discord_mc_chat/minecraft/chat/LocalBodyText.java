@@ -24,7 +24,7 @@ record LocalBodyText(List<Run> runs) {
 	 * neither a split URL nor an already styled prefix of a username may create a mention.
 	 * Keep those fragments verbatim and still parse separate, unambiguous words.
 	 */
-	static LocalBodyText parse(String text, boolean cutLeft, boolean cutRight, LocalRenderProfile profile) {
+	static LocalBodyText parse(String text, boolean cutLeft, boolean cutRight, LocalRenderProfile profile, long now) {
 		int start = 0;
 		int end = text.length();
 		if (cutLeft) {
@@ -36,7 +36,7 @@ record LocalBodyText(List<Run> runs) {
 		if (start == end) return null;
 
 		String input = text.substring(start, end);
-		List<TextSegment> parsed = MinecraftMessageParser.parseLocal(input, profile);
+		List<TextSegment> parsed = MinecraftMessageParser.parseLocal(input, profile, now);
 		if (parsed.isEmpty()) return null;
 		List<Run> runs = new ArrayList<>(parsed.size() + 2);
 		if (start > 0) runs.add(new Run(text.substring(0, start), Style.EMPTY));
