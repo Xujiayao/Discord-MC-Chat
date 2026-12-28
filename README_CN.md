@@ -587,3 +587,160 @@ account_linking:
 独立中心本地终端不需要斜杠，可以输入 `help`、`info`、`execute SMP info`、`shutdown` 等命令。独立中心控制台频道的文本按 DMCC 命令解释，子服控制台频道的文本按目标 Minecraft 命令解释；普通玩家聊天频道不能兼任其一。本地终端不支持直接 `log`，应查看中心 `logs/`。终端通过 `execute` 收到的远程附件写入 `cache/log/`，尽力只保留最近 10 个文件。
 
 `/log` 从日志目录读取，`.gz` 会解压；单文件读取上限 8 MiB（含解压结果）。跨服响应还受第 12 节的传输帧大小限制；本地能读不代表远程一定能发送。只在有权限的私密管理环境中使用，不能把含凭据的文件作为公开故障报告。
+
+<a id="10-language"></a>
+## 10. 自定义文案、占位符与翻译
+
+### 10.1 先判断要改的是哪一层
+
+假设本服原本显示 `12:34 | Alice: hello`，其他服务器希望看到 `[SMP] <Alice> hello`，Discord 希望以 `[SMP] Alice` 的名字发出正文 `hello`。这三个位置不共享一个模板：
+
+| 位置 | 改哪里 |
+|---|---|
+| 本服的 `12:34`、竖线和 `Alice` | Minecraft 数据和本服聊天格式模组；DMCC 不提供普通玩家整行模板 |
+| 本服 `hello` 内的解析效果 | `message_parsing.minecraft_local`，必要时配合上游解析器配置 |
+| 远服的 `[SMP] <Alice>` 和默认正文颜色 | `xxxxx_to_minecraft.user_message`，以及服务器清单的 `color` |
+| Discord 的 Webhook 名和文字 | `minecraft_to_discord.user_message.enabled_fake_user_style.standalone` 中的 `username` 与 `content` |
+| 不使用伪用户风格时的 Discord 整行 | `minecraft_to_discord.user_message.disabled_fake_user_style.<模式>` |
+| 命令记录与游戏模式变化的来源服附加行 | `echo_to_source.<模式>.user_message`、`system_message` |
+
+`xxxxx_to_minecraft` 和 `minecraft_to_xxxxx` 是模板中的**字面键名**，不要把 `xxxxx` 替换成服务器名。`<模式>` 是 `single_server` 或 `standalone`，不是填写 `multi_server_client`。编辑当前语言对应的文件后重载负责渲染的中心。
+
+### 10.2 Minecraft 分段模板
+
+分段数组按顺序拼接。每项保持 `text`、`bold`、`color` 三个键。颜色可用原版颜色名或 `"#RRGGBB"`，十六进制值需引号，避免 `#` 被当作注释。`{message}` 是插入已解析正文片段的位置，不是让整个模板再次走正文解析。建议只放一次，独占一段；同一个 `text` 内多次重复该占位符不保证按预期展开。
+
+```yaml
+xxxxx_to_minecraft:
+  mentioned: "{effective_name} 提及了你！"
+  user_message:
+    - text: "[{server}] "
+      bold: true
+      color: "{server_color}"
+    - text: "<{effective_name}> "
+      bold: false
+      color: "{role_color}"
+    - text: "{message}"
+      bold: false
+      color: "gray"
+```
+
+中心将正文片段复制后应用默认颜色，不清除已经存在的链接、提及、Emoji 等颜色。`bold` 描述模板自身的静态文字，不应当作给所有正文强制加粗的全局选项。反向普通消息的来源名为 `Discord`，来源颜色为 `blue`。`use_discord_role_color_for_mc_chats` 控制中心处理 MC 发言者名字时的角色色；反向 Discord 成员颜色由入站解析器另行取得。缓存中无对应颜色时可使用 `white`。
+
+### 10.3 模板分组和变量
+
+占位符是运行时的 `{name}`，不是构建时的 `${...}`。变量只在相应的事件上下文中存在；下表不代表任意模板都能访问所有变量。不要在模板里放 Bot Token、共享值或敏感账号信息。
+
+| 模板组 | 子键或常用占位符 | 说明 |
+|---|---|---|
+| `xxxxx_to_minecraft` | `mentioned`、`user_message`、`system_message` | 提及提示、普通 MC 分段、系统分段；可用 `{message}`、`{effective_name}`、`{role_color}`、`{server}`、`{server_color}` 等 |
+| `echo_to_source` | `standalone`、`single_server` 下的用户和系统分段 | 命令记录用 `{display_name}`、`{role_color}`、`{message}`；系统行用 `{message}`；多服还可加 `{server}`、`{server_color}` |
+| `discord_to_minecraft` | `response`、`forwarded`、`command`、`reaction`、`edit`、`edited_message`、`delete` | 引用、转发、命令、表态、编辑和删除；按事件使用 `{effective_name}`、`{role_color}`、`{message}`、`{command}`、`{emoji}` |
+| `minecraft_to_xxxxx.server` | `start`、`stop` | 注意这里用 start/stop，路由键用 started/stopped |
+| `minecraft_to_xxxxx.player` | `join`、`quit`、`die`、`advancement.*`、`change_game_mode` | `{display_name}`、`{death_message}`、`{title}`、`{description}`、`{mode}` |
+| `minecraft_to_xxxxx.source.me` | `{action}` | 由中心生成的动作文本 |
+| `minecraft_to_discord.user_message` | `enabled_fake_user_style`、`disabled_fake_user_style` | 按模式生成用户名、正文或整行；作者字段包括 `{player_name}`、`{player_uuid}`、`{display_name}`、`{player_textures}` |
+| `activity` | `all_servers_offline`、`at_least_one_server_online` | `{online_player_count}`、`{max_player_count}` |
+| `channel_topic_updating`、`voice_channels_updating` | 在线与全离线文案、`server_status`、`player_count` | 按模板使用 `{online_player_count}`、`{max_player_count}`、`{players_ever_joined}`、`{online_server_count}`、`{online_server_list}`、`{server_started_time}`、`{last_update_time}` |
+| `mspt_monitoring` | `first_exceeded`、`still_exceeded`、`first_recovered` | `{mspt}`、`{threshold}`、`{next_check_time}` |
+| `console_forwarding` | `started`、`stopped` 下的运行模式 | 多服可显示 `{server}`；不是日志逐行模板 |
+
+### 10.4 三种不同的语言来源
+
+1. **程序翻译**：配置校验、命令回复和日志由 `I18nManager` 从内置 `lang/<语言>.yml` 载入。它先建立一份完整映射，再替换旧映射。
+2. **桥接模板**：中心读取 `custom_messages/<语言>.yml`，允许保留未改动的默认文本；缺键、不识别的键和类型问题会阻止加载。
+3. **游戏翻译**：进度、死亡等事件需要把游戏组件转成可转发文本。`TranslationManager` 优先使用 `cache/lang/<语言>-<游戏版本>.json`，缺失时尝试取得对应版本的语言资产；然后扫描 `mods/*.jar`、已选数据包和服务器 `resourcepacks/` 中的资源归档，以 `assets/<命名空间>/lang/<语言>.json` 补充缺失键。目标语言加载后，再用 `en_us` 填补空缺。若资源包只在玩家电脑上，服务器不一定能解析同一翻译键。
+
+游戏翻译是尽力处理；找不到翻译时可能显示键或原句。不要依赖客户端自己的语言设置改变 Discord 文字。普通玩家公开事件保留的是已验证的语义文字，**不会为每条发言重新下载语言文件**，也不会把外层模板的所有 hover、物品、交互事件传到 Discord。
+
+<a id="11-monitor"></a>
+## 11. 状态看板、MSPT 与更新检查
+
+### 11.1 Bot 状态与频道看板
+
+`discord.bot.enable_status` 与 `enable_activity` 分别控制在线状态和活动文字。中心汇总当前可获取的子服快照；没有有效在线服时为勿扰，有服但没有在线玩家时为空闲，有玩家时为在线。连接与玩家变化会请求刷新，另有约 30 秒的周期更新。不要依据一次显示为离线就断定游戏进程已经停止，信息请求超时也可能使快照暂缺。
+
+| 设置 | 模板默认 | 行为 |
+|---|---|---|
+| `channel_updating.interval_minutes` | 10 | 首次约 10 秒后执行，随后按分钟固定延迟，最小 1 分钟 |
+| `channel_updating.channel_topic_updating.enable` | `true` | 更新 `channels` 列表中的文字频道话题 |
+| `channel_updating.voice_channel_updating.enable` | `true` | 分开更新服务器状态和在线人数两个语音频道名 |
+| `server_status_channel_id`、`player_count_channel_id` | 示例字符串 | 位于 `voice_channel_updating` 下；使用带引号的不同 ID |
+
+修改频道话题或名称会覆盖对应位置原文。只给专用看板频道授权；不用时关闭开关。频繁编辑可能导致 Discord 限速，缩短间隔不一定更快。关服还有额外的离线状态更新，更新失败或超时不等于游戏世界保存失败。
+
+### 11.2 MSPT 告警
+
+`mspt_monitoring` 下的 `enable`、`interval_seconds`、`threshold`、`channel` 控制监测。模板采用 10 秒基础间隔、50 毫秒阈值；比较条件是实际 MSPT **大于**阈值。某子服与中心连接不足 60 秒时有启动豁免。中心请求状态快照并区分首次超标、持续超标、首次恢复。持续超标时逐轮退避，最长 640 秒；整轮恢复后回到基础间隔。
+
+MSPT 是处理 tick 的耗时，不是网络延迟；TPS、MSPT、玩家延迟、DMCC 连接延迟和 JDA 延迟应分别看。发生告警时先用 `/info` 确定哪个子服异常，再查该服日志。告警模板中的 `next_check_time` 适合用 Discord 相对时间表示。
+
+### 11.3 更新检查
+
+`check_for_updates.enable` 默认开启。单服和独立中心启动后安排自动检查，基础周期 21,600 秒（6 小时）。子端没有独立轮询。根据版本清单和适用的 Minecraft 版本判断可用更新。第一次发现新版本会通知，同一版本持续可用时约每四次自动检查再提醒一次。手动 `/update` 不使用这项自动提醒节流。
+
+通知会尝试在控制台、Discord 和 MC 展示。`check_for_updates.channel` 留空时可回退到玩家聊天频道，因此**留空并不等于彻底禁止更新通知**。更新器不会自动替换正在运行的模组。无法访问版本清单时区分网络、版本兼容和配置错误，不要因此反复重启游戏服。
+
+<a id="12-wire"></a>
+## 12. 网络协议、断线、重载与数据边界
+
+### 12.1 连接与认证
+
+独立中心使用 `multi_server.connection.host/port` 监听 TCP，子端使用相同路径作为目标。当前实现使用 Netty，四字节长度前缀，单帧上限 1 MiB，载荷为受类型与资源限制的 Java 对象序列化。解码器检查类名范围、数组长度、引用数、深度（最多 32）及字节量；解码失败时关闭连接。不要通过放宽这些限制兼容第三方对象。
+
+```text
+Client                                       Server
+  ├─ HandshakePacket ──────────────────────→ 检查聊天协议 / 名称 / 应用与游戏版本
+  │                                          ↓
+  ├← ChallengePacket ────────────────────── 生成一次性随机质询
+  ├─ AuthResponsePacket ───────────────────→ 核对共享值对应的响应
+  ├← LoginSuccessPacket ──────────────────── 语言、路由、解析快照、通知、绑定和控制台策略
+  ├─ 会话与队列就绪，恢复与此路由相符的积压
+  └← ProfileUpdate ──────────────────────── 后续可选的显示目录刷新
+```
+
+- 客户端发出 `serverName`、DMCC 版本、游戏运行版本和聊天协议修订。当前 `ChatPackets.PROTOCOL = 2`。独立中心按白名单、在线重名、应用版本和游戏版本精确检查。单服限制为内部名称 `Internal`，并使用同样的聊天协议检查。
+- 质询响应使用现有的 `SHA-256(质询 + 共享值)` 约定。**没有 TLS，内容不加密。** 不要在公共网络上裸露连接端口；限制到受信任的主机、私网或受保护的隧道。各子端共享同一中心信任边界，不能把已认证客户端当成相互隔离的租户。
+- Java 序列化不兼容时可能先出现包解码失败，未必能够显示友好的版本错误。中心和子端应比较完整构建指纹，而不是只看文件名。协议修订、主配置版本、语言模板版本、模组版本和 Minecraft 版本是不同维度。
+- 连接建立并不代表可发业务包。`ClientHandler` 收到登录成功、确认语言和快照后才启用该连接的队列写入。`ChatSession` 整体发布会话，防止初次登录通知早于游戏事件监听注册而丢失。快照心跳保持原会话标识，断线或重建则撤销旧会话身份。
+
+### 12.2 包类型与职责
+
+| 数据 | 方向 | 内容与约束 |
+|---|---|---|
+| `PublicPlayerChat` | 来源服 → 中心 | 事件 ID、路由身份、作者 UUID、名称、显示名、头像所需信息、审核后的文字、是否重放。来源服名称以认证连接为准 |
+| `ProfileUpdate` | 中心 → 子服 | 不可变 `LocalRenderProfile`，只有显示数据，不能授权公开或确认身份 |
+| `MentionLookup` | 来源服 → 中心 | 仅本服提醒时的有界词条，不发聊天正文或在线玩家集合，不重放 |
+| `SourceMentionNotice` | 中心 → 来源服 | 关联事件 ID、文本、样式和目标。只作为通知，不能触发整行回送 |
+| `MinecraftEventPacket` | 子服 → 中心 | 游戏生命周期、进度、命令及系统输出等旧有独立事件；不再有 `PLAYER_CHAT` 枚举分支 |
+| `MinecraftRelayPacket` | 中心 → 游戏服 | 跨服消息、系统输出、独立回显，可带原生组件占位和通知信息 |
+| `DiscordRelayPacket` | 中心 → 游戏服 | Discord 普通消息、引用、编辑、删除、表态和命令播报 |
+| `ConsoleLogBatchPacket` | 子服 → 中心 | 分批控制台行，独立于玩家发言审核 |
+| 命令请求/响应、绑定查询、心跳和延迟包 | 按对应业务双向 | 有时效的请求不进入离线聊天补发队列 |
+
+普通玩家聊天不会通过旧 `Map<String, String>` 事件重新获得发布资格。中心对公开包校验来源对应的路由、必要字段和非空内容，正文上限 4,096 个 UTF-16 单元；实际审核发生在来源服。**中心无法仅凭一个数据包重新证明第三方权限。**
+
+### 12.3 排序、去重与断线恢复
+
+| 机制 | 数值或规则 | 效果 |
+|---|---|---|
+| 初始登录 | 最多等待约 10 秒 | 初次失败检查中心启动顺序、地址与版本，修复后重载 |
+| 空闲检测 | 15 秒写空闲保活、30 秒读空闲超时 | 长期无响应时断开；连接失败按退避策略重试，延迟上限 512 秒 |
+| 来源队列 | 最多 2,000 项 | 普通公开聊天实时和补发共用 FIFO；其他可缓存事件只在发送失败等情况下加入，满时丢最旧项 |
+| 积压速度 | 每批最多 5 项，间隔 250 毫秒 | 实时聊天不额外按此速率限速，但不能超越积压 |
+| 中心工作队列 | 有序单工作线程，待办上限 2,000 | 普通聊天不在 Netty 事件循环执行 Discord 渲染；拥塞、关闭时可能丢弃未处理任务 |
+| 中心去重 | 最近 8,192 个 `(来源, 事件 ID)` | 相同 ID 重试在有效范围内不会重复分发；相同正文不同 ID 正常保留 |
+| 来源提醒 | 5 秒、一次性、最多 256 条 | 过期、重复、断线换代、重放均不重新播放 |
+
+TCP 建立后的首次登录和已运行连接的意外断开不同。显式拒绝通常表示配置、版本或身份不符，客户端不会靠无限重试解决。检查日志并修正后重载。正常连接失去时会尝试重连；没有已确认路由时，不为将来某个未知中心保存普通发言。
+
+客户端身份包含中心地址、端口与服务器名；单服使用不依赖临时端口的稳定身份。聊天路由还绑定来源、确定的 Discord 目标、配置的其他服名单及个人筛选声明。改变身份或路由时旧聊天不能自动流入新目标。新建游戏连接与已下线的旧会话不同，即使 UUID 相同也不该收到旧来源通知。已离线、写失败、连接更替或等待过久的普通聊天按重放处理；重放保留原 ID，不再补画本服整行，不附带历史提及提醒。
+
+**可靠性边界：** 队列在内存，不是持久化消息中间件。中心只面向处理该事件时已有的其他服连接，不维护每个离线目的服的离线邮箱。已成功交给本地网络栈的消息不等于 Discord 已送达；网络中断、重放窗口外的重试、中心重启、队列上限、Discord 失败和关闭可影响最终结果。当前保证目标是一次逻辑提交与有限窗口去重，不承诺端到端 exactly-once。
+
+### 12.4 重载与停机
+
+- `/dmcc reload` 在本游戏服重载；Discord `/reload` 或独立终端 `reload` 作用于运行该入口的中心。要指定子服可使用 `/execute SMP reload`。改动模组 JAR、Mixin、加载器或游戏版本必须完整重启，不能靠 DMCC 重载替换类。
+- `DMCC.reload()` 先关闭再初始化，并非事务式热切换。若新配置加载失败，旧服务不会自动恢复。先在副本核对设置，保留可用的完整备份，尤其是配置、消息模板和绑定数据。游戏内监听按模组初始化一次，不能在每次网络重连时重复注册。
+- 短暂重载可保留同身份积压；真正停服会丢弃剩余队列。重载也会使请求、验证码、旧显示目录和待通知资格失效。若需要保留消息，先等待积压排空再关服。
+- `shutdown.graceful_shutdown` 默认开启。适用的后台执行器和 JDA 可等待最多约 10 分钟，关闭后相应等待缩短到约 5 秒。这不适用于每个任务，也不代表所有聊天必送达。独立中心用 `shutdown` 结束；游戏服按正常关服流程保存世界。
