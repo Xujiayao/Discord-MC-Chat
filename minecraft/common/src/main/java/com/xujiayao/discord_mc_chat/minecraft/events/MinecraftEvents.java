@@ -50,7 +50,7 @@ public final class MinecraftEvents {
 	public record PlayerChat(
 			UUID id,
 			ChatSession.State session,
-			PlayerChatMessage playerChatMessage,
+			String approvedBody,
 			ServerPlayer serverPlayer
 	) {
 	}

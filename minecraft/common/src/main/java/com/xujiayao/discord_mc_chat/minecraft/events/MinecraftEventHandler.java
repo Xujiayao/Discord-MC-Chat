@@ -297,7 +297,7 @@ public final class MinecraftEventHandler {
 
 		EventManager.register(MinecraftEvents.PlayerChat.class, event -> {
 			var player = event.serverPlayer();
-			String content = TranslationManager.get(event.playerChatMessage().decoratedContent());
+			String content = event.approvedBody();
 			if (content.isBlank()) return;
 			if (!event.session().publish()) {
 				var tokens = MinecraftMessageParser.notificationTokens(content, event.session().rendering());
@@ -644,10 +644,14 @@ public final class MinecraftEventHandler {
 		});
 
 		EventManager.register(CoreEvents.MinecraftRelayMessageEvent.class, event -> {
-			if (serverInstance == null) return;
+			var server = serverInstance;
+			if (server == null) return;
+			var origin = ChatSession.current();
+			long arrived = System.nanoTime();
 
-			serverInstance.execute(() -> {
-				PlayerList playerList = serverInstance.getPlayerList();
+			server.execute(() -> {
+				if (server != serverInstance || !origin.isCurrent()) return;
+				PlayerList playerList = server.getPlayerList();
 				Component component;
 				if (event.componentJson() != null && !event.componentJson().isBlank()) {
 					Component nativeComponent = deserializeComponent(event.componentJson());
@@ -660,8 +664,10 @@ public final class MinecraftEventHandler {
 				}
 
 				broadcast(playerList, component);
-				sendMentionNotifications(playerList, event.mentionNotificationText(), event.mentionNotificationStyle(),
-						event.mentionEveryone(), event.mentionedPlayerUuids());
+				if (origin.live() && System.nanoTime() - arrived < TimeUnit.SECONDS.toNanos(5)) {
+					sendMentionNotifications(playerList, event.mentionNotificationText(), event.mentionNotificationStyle(),
+							event.mentionEveryone(), event.mentionedPlayerUuids());
+				}
 			});
 		});
 	}

@@ -176,7 +176,8 @@ public final class ChatAttempt {
 		if (!session.publish() && !alert) return;
 		UUID id = UUID.randomUUID();
 		if (alert) NOTICES.remember(id, session.owner(), visible);
-		EventManager.post(new MinecraftEvents.PlayerChat(id, session, approved, author));
+		// No future listener can recover a raw signed body or trigger a translation download.
+		EventManager.post(new MinecraftEvents.PlayerChat(id, session, semanticText, author));
 	}
 
 	public static void notifyVisible(SourceMentionNotice notice, Consumer<ServerPlayer> send) {
