@@ -4,7 +4,7 @@
 #
 # Config file for DMCC configuration version & mode:
 # Do NOT change these values manually!
-version: 1
+version: 2
 mode: single_server
 #
 # Discord-MC-Chat Docs:
@@ -75,7 +75,7 @@ broadcasts:
   # When enabled, DMCC echoes the parsed player.command message back to the "source client" = every player on
   # this server, including non-ops. The echo is rendered locally and still happens when the event's Discord
   # channel above is empty.
-  # This switch is independent from overwrite_minecraft_source_messages.
+  # Neither switch replaces ordinary player chat.
   echo_player_command_to_source: true
   echo_player_change_game_mode_to_source: true
 
@@ -96,20 +96,20 @@ message_parsing:
   minecraft_to_discord:
     custom_emojis: true
     mentions: true
-  minecraft_to_minecraft: # For overwrite_minecraft_source_messages only
+  minecraft_local: # Body only, inside the source server's existing player chat template
     markdown: true
     unicode_emojis: true
     custom_emojis: true
     mentions: true
     hyperlinks: true
     timestamps: true
-  # Once enabled, ci.cancel() [PlayerChat, SourceSay, SourceMsg, SourceMe, SourceTellRaw]
-  # to prevent the original message from being processed by Minecraft, and instead broadcast
-  # the parsed message back (including the sender's own client).
-  # ---
-  # So, enabling this = enabling [player.chat, source.say, source.msg, source.me, source.tell_raw]
-  # for the source DMCC client.
-  overwrite_minecraft_source_messages: false
+  minecraft_relay: # Minecraft output rendered by the hub (e.g. system notifications)
+    markdown: true
+    unicode_emojis: true
+    custom_emojis: true
+    mentions: true
+    hyperlinks: true
+    timestamps: true
 
 mspt_monitoring:
   enable: true
@@ -165,9 +165,10 @@ account_linking:
         op_level: 0
   mention_notifications:
     enable: true
+    source_player_chat: false  # Additional live alerts, independent of minecraft_local.mentions
     style: "title"  # action_bar, title, or chat
   discord_user_avatar_for_webhooks: false
-  use_discord_role_color_for_mc_chats: true
+  use_discord_role_color_for_mc_chats: true  # Hub-rendered names only, never the local chat template
   require_linking:
     # Whether to remind unlinked players in Minecraft when they join (false = silence)
     enable: true
