@@ -396,6 +396,19 @@ public final class DiscordManager {
 		return collectFromGuilds(Guild::getEmojis, RichCustomEmoji::getId);
 	}
 
+	/** Resolve at login, so an outage cannot silently retarget queued player chat to a different channel. */
+	public static String playerChatChannelId() {
+		String configured = ConfigManager.getString("broadcasts.minecraft_to_discord.player.chat", "");
+		TextChannel channel = configured.isBlank() ? null : getTextChannel(configured);
+		return channel == null ? "" : channel.getId();
+	}
+
+	public static void sendPublicPlayerChat(String clientName, String channelId, Map<String, String> placeholders) {
+		if (jda == null || channelId.isBlank()) return;
+		TextChannel channel = jda.getTextChannelById(channelId);
+		if (channel != null && channel.canTalk()) sendUserMessage(clientName, channelId, channel, placeholders);
+	}
+
 	/**
 	 * Sends a Minecraft user message using the configured style template; {@code channelNode} is a config node under
 	 * {@code broadcasts.minecraft_to_discord} and {@code placeholders} feed the selected message template.
@@ -412,7 +425,10 @@ public final class DiscordManager {
 		if ("player.command".equals(channelNode) && !tryAcquirePlayerCommandRateLimitPermit()) {
 			return;
 		}
+		sendUserMessage(clientName, channelIdentifier, channel, placeholders);
+	}
 
+	private static void sendUserMessage(String clientName, String channelIdentifier, TextChannel channel, Map<String, String> placeholders) {
 		try {
 			JsonNode node = I18nManager.getCustomMessages().path("minecraft_to_discord").path("user_message");
 			if (node.isMissingNode() || node.isNull()) {
