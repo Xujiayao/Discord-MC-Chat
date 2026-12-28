@@ -744,3 +744,175 @@ TCP 建立后的首次登录和已运行连接的意外断开不同。显式拒�
 - `DMCC.reload()` 先关闭再初始化，并非事务式热切换。若新配置加载失败，旧服务不会自动恢复。先在副本核对设置，保留可用的完整备份，尤其是配置、消息模板和绑定数据。游戏内监听按模组初始化一次，不能在每次网络重连时重复注册。
 - 短暂重载可保留同身份积压；真正停服会丢弃剩余队列。重载也会使请求、验证码、旧显示目录和待通知资格失效。若需要保留消息，先等待积压排空再关服。
 - `shutdown.graceful_shutdown` 默认开启。适用的后台执行器和 JDA 可等待最多约 10 分钟，关闭后相应等待缩短到约 5 秒。这不适用于每个任务，也不代表所有聊天必送达。独立中心用 `shutdown` 结束；游戏服按正常关服流程保存世界。
+
+<a id="13-operations"></a>
+## 13. 部署示例与故障排查
+
+### 13.1 本服已有聊天模板，DMCC 只补提及和时间
+
+如果原有聊天模组已经处理 Markdown、链接和 Emoji，不要同时要求 DMCC 再消费相同标记。保留第三方的时间、等级和玩家名，单独打开需要的正文增益：
+
+```yaml
+message_parsing:
+  minecraft_local:
+    markdown: false
+    unicode_emojis: false
+    custom_emojis: false
+    mentions: true
+    hyperlinks: false
+    timestamps: true
+  minecraft_relay:
+    markdown: true
+    unicode_emojis: true
+    custom_emojis: true
+    mentions: true
+    hyperlinks: true
+    timestamps: true
+```
+
+先在单独测试环境发 `demo <t:1:T>`。其他解析器若没有消费这段文字，本服应保留原模板并显示时间；Discord 应收到适合其自身渲染的时间戳，不是本服已经本地化的字符串。关掉 `minecraft_local.timestamps` 再发一次，只有 DMCC 本地增强应该消失。用固定时区比较；模板自己的发送时间和正文中的时间戳是两个位置。
+
+### 13.2 多服公开聊天，关闭命令传播
+
+在独立中心同时检查下列路径，不要只清空一个 Discord 频道：
+
+```yaml
+broadcasts:
+  standard_chat_filters_are_preferences: false
+  discord_to_minecraft:
+    chat: true
+    command: false
+  minecraft_to_discord:
+    player:
+      chat: "123456789012345678"
+      command: ""
+  minecraft_to_minecraft:
+    player:
+      chat: true
+      command: false
+  echo_player_command_to_source: false
+console_forwarding:
+  enable: false
+  execute_messages_from_channel: false
+```
+
+这只关闭相应命令记录的目标、回显和控制台通道，不阻止玩家正常执行游戏命令，也不禁止中心收到该类事件。若还要禁用 `/say`、`/me`、`/msg @a`、`/tellraw @a` 的**输出**，需要对 `source.*` 另外设置 Discord 空值和跨服 `false`。不希望其他人看到游戏模式变化时，也要检查对应事件和独立回显。
+
+### 13.3 诊断顺序
+
+| 现象 | 先查 | 再查 |
+|---|---|---|
+| DMCC 生成配置后没有继续运行 | 是否首次生成模板、是否仍有占位凭据 | 模式、文件版本、缺键/多键、引号及数据类型；修正后重载或重启 |
+| 独立中心刚启动就退出 | 是否使用带控制台的终端，工作目录是否正确 | 主配置、Bot 登录、命令注册、监听地址、端口是否被占用 |
+| 子服连接被拒 | 中心白名单、重复名称、共享值、实际游戏版本 | 是否同一 DMCC 构建和协议；检查 `26.4.1` 的每一段，不要仅核对大版本 |
+| Discord 能进游戏，但游戏不能发往 Discord | Bot 能否发言、是否需要管理 Webhook | 测普通原版输入；检查审核、过滤、频道分流、是否改用纯系统消息、目标 ID 是否在启动时固定 |
+| 游戏能发 Discord，但反向没有消息 | `discord_to_minecraft.chat`、消息内容 Intent、实际频道 ID | 自身/Webhook/系统消息、控制台频道优先级，以及子服是否有已连接会话 |
+| 同名频道只有某一边能用 | 优先改成明确的数字 ID 字符串 | 检查权限，重载中心；不要只改 Discord 名称就推断已重新绑定 |
+| 来源服少了 DMCC 服名前缀或姓名颜色 | 先看文首重大变化 | 调整本服格式模组；不要改远服分段模板试图改变来源服外壳 |
+| 正文时间戳或 Markdown 没效果 | 方向是否是 `minecraft_local`，上游是否已消费 | 是否重用缓存、正文带交互、重算不唯一、禁色或模板非标准；比较开/关和原版对照 |
+| 只有某玩家忽略发送者时无法桥接 | 观察是否是标准循环遍历前删人 | 阅读第 5.3 节，不能为了补转发盲目放宽权限与范围限制 |
+| 提及高亮正常但没有声音 | 总开关、来源提醒开关、实际 UUID 绑定 | 是否在本次可见集合、是否更换会话、是否超时或重放；区分 Discord 自己的提醒 |
+| 用户名或 Emoji 刚修改后未命中 | 有无可写的普通聊天绑定，等待下一次刷新 | 名称歧义、是否可见且已绑定、角色/表情限制、字典预算和缓存缺失 |
+| `/say` 等看起来有两条 | 区分命令输入、原生输出、DMCC 回显及日志 | 分别关闭 `player.command`、`source.say` 等对应路径，按事件而非换行计数 |
+| 进入游戏后不能移动 | `require_linking` 是否开启 `freeze` | `/dmcc link` 取码，检查中心会话和 Discord `/link`；不要靠重复重启绕过绑定 |
+| 未绑定玩家连验证码都拿不到 | 是否在 DMCC 登录检查前就被原版拒绝 | 先解决白名单、封禁、满员；再核对绑定策略和权限 |
+| 手动 OP 或昵称被还原 | 是否启用 `op_sync` 或 `nickname_sync` | 检查映射、绑定、角色层级和最近一次校准；先备份再改策略 |
+| 进度或死亡显示翻译键 | 目标语言、对应版本缓存、资源包位置 | 归档是否包含 `assets/<namespace>/lang/`，检查加载错误而非只看客户端显示 |
+| 搭建后延迟或漏转发 | 网络状态、重连、队列上限、目标变更或过期 | 区分中心收到、Webhook 提交与频道实际出现，不用单条日志当回执 |
+
+### 13.4 向维护者提供可复核的问题报告
+
+建议一次只改变一个开关或一个模组，记录：
+
+1. 游戏版本、Java 版本、加载器、完整 DMCC 文件名与 SHA-256；中心与每个子服分开记录。说明是发布版还是某个 Git 提交编译的版本。
+2. 运行模式、受影响方向、配置版本、是否启用相关解析与通知。只提供必要的脱敏片段，不贴完整配置、真实链接表、验证码、Webhook 地址、会话信息或整个控制台转储。
+3. 一条无敏感内容的普通消息作为正例，再用一条无敏感内容的受限样本作为负例。不要为了演示泄露而把真实私聊、管理频道记录或全体提及发到公共频道。
+4. 各接收者的可见范围、每个目标实际新增的记录数、时区与时间、是否重载、是否重连、是否出现排队。链接预览、折行、编辑提示和声音不能算作独立聊天行。
+5. 说明是否能在只保留必要依赖时复现。改变模组组合后完整重启，分别记录原版、各目标模组和组合对照。区分“未执行”和“执行但没有收到”。
+
+<a id="14-engineering"></a>
+## 14. 源码地图、构建、测试与验收
+
+### 14.1 构建结构
+
+| Gradle 模块 | 职责 | 依赖边界 |
+|---|---|---|
+| `:core` | 独立入口、配置、国际化、JDA、命令、解析、网络协议、中心和客户端状态 | 不把 `net.minecraft.*` 类型放进核心业务或传输对象；独立运行不需要游戏类 |
+| `:minecraft:common` | 原版 Mixin、聊天判定、组件、游戏事件、Brigadier、翻译、登录门禁 | Loom 用专用服类编译。聊天逻辑只使用原版与通用 Mixin；不使用加载器聊天 API |
+| `:minecraft:fabric` | `FabricDMCC` 入口与 `fabric.mod.json` | 复用 common JAR，不复制业务逻辑 |
+| `:minecraft:neoforge` | `NeoForgeDMCC` 入口与 `META-INF/neoforge.mods.toml` | 使用 ModDevGradle 和对应 NeoForge 构建，复用相同 common JAR |
+
+`gradle.properties` 是版本清单，当前游戏目标 26.4.1，Java release 25，JDA 6.7.0，Netty 4.2.20.Final，Jackson 3.3.0，jemoji 2.1.0，JUnit 6.1.3。版本声明与实际部署必须对应。正式构建不要求服主自己下载这些核心库放到 `mods/`。
+
+`core:shadowJar` 合并服务描述、裁剪和重定位依赖，`core:mergeJars` 再加入三个 Minecraft 子模块，保留独立模式主清单。`core:build` 将结果复制到根目录 `build/`。因此 **common 调用 core 的接口应避免直接暴露被 Shadow 重定位的依赖类型**，否则未合包时可编译，合包后可能链接失败。原版 Mixin 目标签名中的游戏自带 Netty 与中心私有的重定位 Netty 不能混为一谈。
+
+### 14.2 开发者快速定位
+
+以下名称均相对仓库根目录。`C` 表示 `core/src/main/java/com/xujiayao/discord_mc_chat/`；`M` 表示 `minecraft/common/src/main/java/com/xujiayao/discord_mc_chat/minecraft/`。
+
+| 任务 | 首先阅读 | 核对事项 |
+|---|---|---|
+| 启动、重载、线程终止 | `M/MinecraftModBootstrap.java`、`C/DMCC.java`、`C/server/ServerDMCC.java` | 初始化顺序、监听只注册一次、旧任务不能投递到新连接 |
+| 选择模式和模板校验 | `C/config/{ModeManager,ConfigManager,I18nManager}.java`、`C/utils/YamlUtils.java` | 版本独立、数组元素校验、语言模板只在中心加载 |
+| 普通玩家入口 | `M/mixins/MixinServerGamePacketListenerImpl.java`、`MixinPlayerList.java` | Consumer 执行时绑定，只识别玩家重载，保留过滤及限频 |
+| 装饰与最终投递 | `M/mixins/MixinDedicatedChat.java`、`MixinChatConnection.java` | 组合父类已有返回值；连接发送后才记录证据，不以 getter 调用当许可 |
+| 公开资格 | `M/chat/{ChatAttempt,BroadcastEvidence,NoticeWindow}.java` | 观察顺序、非法转移、初始与最终掩码、实际连接、一次性消费 |
+| 正文合并 | `M/chat/{BodyProjector,BodyLayout,LocalBodyText}.java` | 文字载荷、发言者证据、样式继承、复杂节点和无修改回退 |
+| 原生命令输出 | `M/chat/{CommandBroadcast,TellRawBroadcast}.java`、`M/mixins/MixinCommandBroadcast.java` 及四个命令 Mixin | 不二次解析、不改变返回值，不把个人组件上报为全员内容 |
+| 游戏事件和回送 | `M/events/{MinecraftEvents,MinecraftEventHandler}.java`、`C/events/{CoreEvents,EventManager}.java` | 精确类型分发；切回游戏线程；独立通知不是聊天回显 |
+| 双向解析器 | `C/server/message/{MinecraftMessageParser,MessageParserCommon,ChatLinks,DiscordMessageParser}.java` | 保护链接、区分渲染与真实通知、避免本服网络依赖 |
+| 快照 | `C/network/message/LocalRenderProfile.java`、`C/server/RenderProfiles.java`、`C/server/discord/{CachedChatDirectory,DisplayDirectory}.java` | 首次静态值、后台刷新、去歧义、容量和有效期 |
+| 传输 | `C/network/packets/{AuthPackets,ChatPackets,EventPackets}.java`、`C/network/serialization/` | 协议修订、字段可序列化、白名单和帧大小 |
+| 连接与补发 | `C/client/{ChatSession,ClientHandler,ClientDMCC,NettyClient,PendingPacketQueue}.java` | 目标身份、认证就绪、失效回调、队列容量与速度 |
+| 中心转发 | `C/server/{ServerHandler,PlayerChatRoute,PublicChatDispatcher}.java`、`C/network/NetworkManager.java` | 事件去重、不同目标、远端连接快照、不补画来源普通聊天 |
+| Discord | `C/server/discord/{DiscordManager,DiscordEventHandler}.java` | 绑定 ID、Webhook、回执、Bot 权限、回复与缓存、允许提及 |
+| 绑定和授权 | `C/server/linking/`、`C/server/discord/{OpLevelResolver,NicknameSyncManager}.java`、`M/linking/` | 登录超时、角色映射、解绑、昵称和 OP 回收 |
+| 命令与终端 | `C/commands/`、`C/standalone/`、`M/commands/` | 入口差异、委托权限、自动补全与响应超时 |
+| 监控与翻译 | `C/server/discord/{BotPresenceManager,ChannelUpdateManager,MsptMonitor}.java`、`C/update/`、`M/translations/` | 轮询、限流、资源缓存及语言回退 |
+
+### 14.3 构建与非实机测试
+
+使用仓库自带 Gradle Wrapper 和 JDK 25。在 Windows PowerShell 中从仓库根目录运行：
+
+```powershell
+java -version
+.\gradlew.bat :core:test :minecraft:common:test
+.\gradlew.bat :minecraft:fabric:compileJava :minecraft:neoforge:compileJava
+.\gradlew.bat :core:mergeJars build
+Get-FileHash -Algorithm SHA256 .\build\Discord-MC-Chat-*.jar
+git diff --check
+```
+
+其他平台使用 `./gradlew`。首次解析构建插件、Mojang 游戏依赖、NeoForge 工件及 Maven 库需要可用的依赖源；缓存齐全后可加 `--offline`。不要在正在运行的正式服务器目录中直接编译或覆盖 JAR。`build` 成功表示任务图成功，不表示实际 Discord 投递已完成。
+
+| 检查层 | 仓库测试或验证方法 | 无法单独证明的事项 |
+|---|---|---|
+| 核心配置与正文 | `ChatConfigTest`、`ChatLinksTest`、`LocalBodyTest`、`MessageTimingTest` | 上游是否已经消费同一段格式 |
+| 数据与频道 | `DisplayDirectoryTest`、`RenderProfilesTest`、`PlayerChatChannelTest` | 真实 Bot 对目标服务器的权限、缓存完整度 |
+| 协议与生命周期 | `PublicChatTest`、`PendingPacketQueueTest`、`ChatSessionTest`，使用内存 Channel | 外部 Discord 送达、实际跨机故障 |
+| 原版组件与准入 | `BodyProjectorTest`、`BroadcastEvidenceTest`、`NoticeWindowTest` | 完整加载器和所有第三方 Mixin 的真实执行顺序 |
+| 命令行为 | `CommandBroadcastTest`、`TellRawBroadcastTest` | 服务器实际权限、第三方命令或真实玩家接收 |
+| 产物核对 | 检查两个入口、`dmcc.mixins.json`、语言、模板、服务描述和 jemoji 数据。用合包类再执行解析与内存编解码 | 客户端可见性和网络送达 |
+
+测试 JVM 只初始化组件所需的内置注册表，不创建游戏世界。`test` 的工作目录在各模块 `build/` 内，避免测试日志写入源码目录。JUnit 报告分别在 `core/build/reports/tests/test/` 和 `minecraft/common/build/reports/tests/test/`。入口模块若显示 `NO-SOURCE`，代表没有该类测试，不是平台实机验收通过。`UP-TO-DATE` 表示任务复用了现有输出。
+
+`minecraft/common/src/main/resources/dmcc.mixins.json` 要求 Java 25，开启 `required` 与默认至少匹配一次。更新 Minecraft 时要重新检查回调描述符、玩家/命令重载、内部循环、发送路径和原生返回值。原版与加载器补丁可能使用不同捕获参数顺序，装饰器为空的提前返回必须保留。不能只看原版源码或 Mixin 优先级推断实际结果。优先用原版类和通用 Mixin；若无法分辨第三方意图，先保留拒绝与退让边界，再评估是否有必要单独支持。
+
+### 14.4 实机验收清单（与单元测试分开）
+
+在获授权的独立测试环境进行。不要把测试服连接到正常运营的同一个机器人进程；不要把控制台、真实玩家资料、群体提及或私聊作为测试内容。建议用可区分的无害样本和受控账户，保留测试 JAR 的实际哈希及最小配置片段。
+
+| 用例 | 需要独立观察的结果 |
+|---|---|
+| 无第三方聊天模组，Fabric / NeoForge 分别验证 | 普通签名及允许的无签名玩家聊天正常显示一次；Discord 启用时新增一次。不能用 `/say` 替代此检查 |
+| 正常输入与明确拒绝对照 | 正常样本可外发；被拒样本不进入公开事件、发送包、补发队列、跨服或提及通知；保留原有拒绝提示 |
+| Vanish、禁言和解禁 | 默认隐身拒绝、允许隐身发言时的其他审核、禁言、解除后恢复；不重放过去被拒的正文 |
+| 频道范围与个人偏好 | 管理员频道即使全员都是管理员也不发公共目标；局部频道不外发；个人忽略分别测默认与明确声明，排除者不收到本服补响 |
+| 部分/完全过滤和逐人替换 | 发送者能看到副本也不能恢复受限原文；未知替代保留本服行为，不猜公开资格 |
+| BCS、Styled Chat 分别开关 | 时间、级别、名字或前缀只出现一次；别名及物品仍在；同一条消息存在至少一种由 DMCC 开关决定的正文效果。记录特殊配置中的退让 |
+| 单服与两台以上子服 | 对照 Discord 空/启用、跨服关/开、来源提醒关/开，分别统计每台服务器的正文与通知次数 |
+| 重入、同文、离线和换目标 | 连发两条同文都保留；中心断开时不吞本服消息；同目标重连不补画和补响，变更目标不串服 |
+| 命令与系统事件 | 原生命令返回值与接收范围不变；核对精确 `@a`、私聊、动态组件、独立回显和原始命令日志各自路径 |
+| Discord 反向与互动 | 引用、转发、表态、编辑、删除、Webhook 防回环、频道歧义、只读权限与允许提及策略 |
+
+验收应记录“通过、失败、未测、因配置主动退让”，同时描述观察位置。正常公开消息完全丢失、关闭全部本服解析才保住模板、只看到中心日志就认为 Discord 已收到，都不构成通过。对模板兼容和审核保护分别得出结论，再决定是否发布。
