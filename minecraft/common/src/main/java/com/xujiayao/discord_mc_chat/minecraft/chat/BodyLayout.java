@@ -1,0 +1,157 @@
+package com.xujiayao.discord_mc_chat.minecraft.chat;
+
+import com.xujiayao.discord_mc_chat.network.message.LocalRenderProfile;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentContents;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.contents.PlainTextContents;
+
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * A bounded, visit-order description of a component tree. Translation parameters, items, tooltips and
+ * other nonliteral contents stay opaque. A shared empty root is never an identity token.
+ */
+final class BodyLayout {
+	private static final int MAX_NODES = 256;
+	private static final int MAX_DEPTH = 20;
+	private static final int MAX_TEXT = 4096;
+	private static final int MAX_RUNS = 512;
+	private static final int MAX_OUTPUT = 16384;
+
+	private record Part(ComponentContents contents, String literal, boolean locked, UUID entity) {
+	}
+
+	private final List<Part> parts = new ArrayList<>();
+	private final IdentityHashMap<ComponentContents, Integer> positions = new IdentityHashMap<>();
+	private int nodes;
+	private int chars;
+
+	private BodyLayout() {
+	}
+
+	static BodyLayout read(Component root) {
+		BodyLayout layout = new BodyLayout();
+		return layout.visit(root, 0, false, null) && !layout.parts.isEmpty() ? layout : null;
+	}
+
+	private boolean visit(Component node, int depth, boolean locked, UUID entity) {
+		if (!(node instanceof MutableComponent) || depth > MAX_DEPTH || ++nodes > MAX_NODES) return false;
+		Style style = node.getStyle();
+		locked |= style.getClickEvent() != null || style.getHoverEvent() != null
+				|| style.getInsertion() != null || style.isObfuscated();
+		if (style.getHoverEvent() != null) {
+			entity = style.getHoverEvent() instanceof HoverEvent.ShowEntity show ? show.entity().uuid : null;
+		}
+
+		ComponentContents contents = node.getContents();
+		String text = contents instanceof PlainTextContents plain ? plain.text() : null;
+		if (text != null && text.length() > MAX_TEXT - chars) return false;
+		if (text != null) chars += text.length();
+		if (text == null || !text.isEmpty()) {
+			// A repeated payload can be a duplicate placeholder, not necessarily another body slot.
+			if (positions.put(contents, parts.size()) != null) return false;
+			parts.add(new Part(contents, text, locked, entity));
+		}
+		for (Component child : node.getSiblings()) {
+			if (!visit(child, depth + 1, locked, entity)) return false;
+		}
+		return true;
+	}
+
+	/** Equal text alone never selects a template slot. This check only rejects divergent redecoration. */
+	boolean agreesWith(BodyLayout approved) {
+		if (approved == null || parts.size() != approved.parts.size()) return false;
+		for (int i = 0; i < parts.size(); i++) {
+			Part a = parts.get(i);
+			Part b = approved.parts.get(i);
+			if (a.locked != b.locked) return false;
+			if (a.literal == null ? a.contents != b.contents : !a.literal.equals(b.literal)) return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Component.copy retains the immutable literal contents even when it changes the component object.
+	 * Require the entire sequence once, in order, after the sender, ending at the end of the line. A
+	 * copied prefix followed by some other message is not sufficient evidence of a body slot.
+	 */
+	boolean endsWithBody(BodyLayout body, BodyLayout sender, UUID author) {
+		int offset = parts.size() - body.parts.size();
+		if (offset <= 0) return false;
+		for (int i = 0; i < body.parts.size(); i++) {
+			Part slot = parts.get(offset + i);
+			Part observed = body.parts.get(i);
+			if (slot.contents != observed.contents || slot.locked != observed.locked) return false;
+		}
+		for (int i = 0; i < offset; i++) {
+			if (author.equals(parts.get(i).entity)) return true;
+		}
+		if (sender == null) return false;
+		Integer start = positions.get(sender.parts.getFirst().contents);
+		if (start == null || start + sender.parts.size() > offset) return false;
+		for (int i = 0; i < sender.parts.size(); i++) {
+			if (parts.get(start + i).contents != sender.parts.get(i).contents) return false;
+		}
+		return true;
+	}
+
+	private boolean cut(int right) {
+		if (right <= 0 || right >= parts.size()) return false;
+		String before = parts.get(right - 1).literal;
+		String after = parts.get(right).literal;
+		return (before == null || !Character.isWhitespace(before.charAt(before.length() - 1)))
+				&& (after == null || !Character.isWhitespace(after.charAt(0)));
+	}
+
+	IdentityHashMap<ComponentContents, LocalBodyText> edits(LocalRenderProfile profile) {
+		IdentityHashMap<ComponentContents, LocalBodyText> result = new IdentityHashMap<>();
+		int runs = 0;
+		int output = 0;
+		int brackets = 0;
+		for (int i = 0; i < parts.size(); i++) {
+			Part part = parts.get(i);
+			String text = part.literal;
+			if (text == null) continue;
+			// A label can contain spaces. Trimming the two broken words alone would still allow an
+			// apparent mention in the middle of a link whose label crosses component boundaries.
+			boolean inLabel = brackets != 0;
+			for (int j = 0; j < text.length(); j++) {
+				if (text.charAt(j) == '[') brackets++;
+				if (text.charAt(j) == ']' && brackets > 0) brackets--;
+			}
+			if (part.locked || inLabel || brackets != 0) continue;
+			if (cut(i + 1) && text.contains("]")) continue;
+			LocalBodyText edit = LocalBodyText.parse(text, cut(i), cut(i + 1), profile);
+			if (edit == null) continue;
+			for (LocalBodyText.Run run : edit.runs()) {
+				if (++runs > MAX_RUNS || run.text().length() > MAX_OUTPUT - output) return new IdentityHashMap<>();
+				output += run.text().length();
+			}
+			result.put(part.contents, edit);
+		}
+		return result;
+	}
+
+	/** Only call on the tree just inspected. Do not edit the shared children of a shallow copy. */
+	static Component apply(Component root, IdentityHashMap<ComponentContents, LocalBodyText> edits) {
+		LocalBodyText edit = edits.get(root.getContents());
+		MutableComponent out = edit == null ? null : edit.render(root.getStyle());
+		List<Component> children = root.getSiblings();
+		for (int i = 0; i < children.size(); i++) {
+			Component child = children.get(i);
+			Component replacement = apply(child, edits);
+			if (out == null && child != replacement) {
+				out = MutableComponent.create(root.getContents()).setStyle(root.getStyle());
+				for (int j = 0; j < i; j++) out.append(children.get(j));
+			}
+			if (out != null) out.append(replacement);
+		}
+		return out == null ? root : out;
+	}
+}
