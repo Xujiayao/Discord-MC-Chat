@@ -184,6 +184,61 @@ class PendingPacketQueueTest {
 	}
 
 	@Test
+	void lateSuccessOnOldChannelCannotConsumeTheReplacementWritersHead() {
+		List<ChannelPromise> pending = new ArrayList<>();
+		EmbeddedChannel old = ready(new ChannelOutboundHandlerAdapter() {
+			@Override
+			public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
+				pending.add(promise);
+			}
+		});
+		// Same text and author in one event-loop turn. Only the first write has started.
+		assertTrue(PendingPacketQueue.enqueue(chat(1)));
+		assertTrue(PendingPacketQueue.enqueue(chat(2)));
+		old.runPendingTasks();
+		assertEquals(1, pending.size());
+		assertTrue(PendingPacketQueue.onConnectionLost(old));
+		EmbeddedChannel next = ready();
+		pending.getFirst().setSuccess();
+		old.runPendingTasks();
+		assertTrue(PendingPacketQueue.enqueue(chat(3)));
+		next.runPendingTasks();
+		expect(next, 1, true);
+		expect(next, 2, true);
+		expect(next, 3, false);
+		assertNull(next.readOutbound());
+		assertEquals(1, pending.size());
+	}
+
+	@Test
+	void delayedReplayCannotCrossRouteChangeOrReturnWhenTheOldRouteIsRestored() {
+		assertTrue(PendingPacketQueue.onConnectionLost(ready()));
+		for (int i = 0; i < 6; i++) assertTrue(PendingPacketQueue.enqueue(chat(i)));
+		EmbeddedChannel draining = ready();
+		draining.runPendingTasks();
+		for (int i = 0; i < 5; i++) expect(draining, i, true);
+		assertNull(draining.readOutbound());
+		assertTrue(PendingPacketQueue.onConnectionLost(draining));
+
+		EmbeddedChannel changed = connect();
+		assertTrue(PendingPacketQueue.onAuthenticated(changed, "other"));
+		var fresh = new PublicPlayerChat(new UUID(0, 6), "other", new UUID(1, 1), "Alice", "Alice", "", "same text");
+		assertTrue(PendingPacketQueue.enqueue(fresh));
+		advance(draining, 250);
+		assertNull(draining.readOutbound());
+		changed.runPendingTasks();
+		assertSame(fresh, changed.readOutbound());
+		assertNull(changed.readOutbound());
+
+		assertTrue(PendingPacketQueue.onConnectionLost(changed));
+		EmbeddedChannel restored = ready();
+		assertTrue(PendingPacketQueue.enqueue(chat(7)));
+		restored.runPendingTasks();
+		expect(restored, 7, false);
+		assertNull(restored.readOutbound());
+	}
+
+	@Test
 	void oldWriteFailureCannotReinsertAfterIdentityChange() {
 		List<ChannelPromise> pending = new ArrayList<>();
 		EmbeddedChannel old = ready(new ChannelOutboundHandlerAdapter() {

@@ -76,4 +76,43 @@ class ChatSessionTest {
 			next.finishAndReleaseAll();
 		}
 	}
+
+	@Test void switchingToNoticeOnlyRevokesOldPublicationAndRejectsLateLoginAndDisconnect() {
+		connect(channel, true);
+		var previous = ChatSession.current();
+		var id = UUID.randomUUID();
+		var packet = new PublicPlayerChat(id, previous.route(), UUID.randomUUID(), "Alice", "Alice", "", "approved");
+		var lookup = new MentionLookup(id, "Alice", List.of("@test"));
+		ChatSession.lookup(previous, lookup); // No second path alongside a public destination.
+		assertNull(channel.readOutbound());
+		ChatSession.disconnect(channel);
+		assertTrue(PendingPacketQueue.onConnectionLost(channel));
+		var offline = ChatSession.current();
+		ChatSession.submit(offline, packet);
+
+		var next = new EmbeddedChannel();
+		try {
+			assertTrue(PendingPacketQueue.onConnecting(next, owner));
+			ChatSession.login(next, "notice-only", false, true, true, profile);
+			var current = ChatSession.current();
+			ChatSession.lookup(current, lookup); // Not authenticated yet: must not be stored for later.
+			assertTrue(PendingPacketQueue.onAuthenticated(next, current.route()));
+			ChatSession.login(channel, previous.route(), true, false, false, LocalRenderProfile.plain(0));
+			ChatSession.disconnect(channel);
+			assertSame(current, ChatSession.current());
+			assertTrue(current.live());
+			assertTrue(current.personalFilters());
+			assertFalse(current.publish());
+			ChatSession.submit(offline, packet);
+			ChatSession.submit(previous, packet);
+			next.runPendingTasks();
+			assertNull(next.readOutbound());
+			ChatSession.lookup(current, lookup);
+			assertSame(lookup, next.readOutbound());
+			assertNull(next.readOutbound());
+			assertNull(channel.readOutbound());
+		} finally {
+			next.finishAndReleaseAll();
+		}
+	}
 }

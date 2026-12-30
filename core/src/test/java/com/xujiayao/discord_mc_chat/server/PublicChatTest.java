@@ -1,5 +1,6 @@
 package com.xujiayao.discord_mc_chat.server;
 
+import com.xujiayao.discord_mc_chat.network.NetworkManager;
 import com.xujiayao.discord_mc_chat.network.message.LocalRenderProfile;
 import com.xujiayao.discord_mc_chat.network.packets.AuthPackets.LoginSuccessPacket;
 import com.xujiayao.discord_mc_chat.network.packets.ChatPackets;
@@ -23,6 +24,7 @@ class PublicChatTest {
 	@Test void routeChangesWithTargetsAndPolicyButNotOrdering() {
 		var base = PlayerChatRoute.create("a", "42", List.of("b", "c"), false, false);
 		assertEquals(base.key(), PlayerChatRoute.create("a", "42", List.of("c", "b"), true, false).key());
+		assertNotEquals(base.key(), PlayerChatRoute.create("d", "42", List.of("b", "c"), false, false).key());
 		assertNotEquals(base.key(), PlayerChatRoute.create("a", "43", List.of("b", "c"), false, false).key());
 		assertNotEquals(base.key(), PlayerChatRoute.create("a", "42", List.of("bc"), false, false).key());
 		assertNotEquals(base.key(), PlayerChatRoute.create("a", "42", List.of("b", "c"), false, true).key());
@@ -33,10 +35,37 @@ class PublicChatTest {
 			var route = PlayerChatRoute.create("a", (mask & 1) != 0 ? "1" : "", (mask & 2) != 0 ? List.of("b") : List.of(),
 					(mask & 4) != 0, false);
 			var t = PublicChatDispatcher.Targets.forEvent(route, (mask & 8) != 0, (mask & 16) != 0);
+			assertEquals((mask & 3) != 0, route.publish());
 			assertEquals((mask & 1) == 1, t.discord());
 			assertEquals((mask & 2) == 2, t.relay());
 			assertEquals((mask & 12) == 4, t.sourceNotice());
 			assertEquals((mask & 26) == 18, t.relayNotice());
+		}
+	}
+
+	@Test void relaySnapshotExcludesSourceAndDoesNotFollowAReusedServerName() {
+		var source = new EmbeddedChannel();
+		var old = new EmbeddedChannel();
+		var replacement = new EmbeddedChannel();
+		var inactive = new EmbeddedChannel();
+		try {
+			NetworkManager.addClientChannel(source, "a");
+			NetworkManager.addClientChannel(old, "b");
+			NetworkManager.addClientChannel(inactive, "c");
+			inactive.close().syncUninterruptibly();
+			var captured = NetworkManager.chatDestinations("a");
+			assertEquals(List.of(old), captured);
+			NetworkManager.removeClientChannel(old);
+			old.close().syncUninterruptibly();
+			NetworkManager.addClientChannel(replacement, "b");
+			assertEquals(List.of(replacement), NetworkManager.chatDestinations("a"));
+			assertSame(old, captured.getFirst());
+			assertFalse(captured.getFirst().isActive());
+		} finally {
+			for (var channel : List.of(source, old, replacement, inactive)) {
+				NetworkManager.removeClientChannel(channel);
+				channel.finishAndReleaseAll();
+			}
 		}
 	}
 
@@ -47,6 +76,16 @@ class PublicChatTest {
 			assertFalse(hub.claim("a", id));
 			assertTrue(hub.claim("b", id));
 			assertTrue(hub.claim("a", UUID.randomUUID()));
+		}
+	}
+
+	@Test void replayDuplicatesDoNotConsumeOrExtendTheDeduplicationWindow() {
+		try (var hub = new PublicChatDispatcher()) {
+			for (int i = 0; i < 8192; i++) assertTrue(hub.claim("a", new UUID(0, i)));
+			assertFalse(hub.claim("a", new UUID(0, 0)));
+			assertTrue(hub.claim("a", new UUID(0, 8192)));
+			assertFalse(hub.claim("a", new UUID(0, 1)));
+			assertTrue(hub.claim("a", new UUID(0, 0)));
 		}
 	}
 
