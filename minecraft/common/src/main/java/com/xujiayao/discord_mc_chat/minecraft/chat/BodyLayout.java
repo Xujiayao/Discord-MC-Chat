@@ -51,18 +51,26 @@ final class BodyLayout {
 	private final IdentityHashMap<ComponentContents, Integer> positions = new IdentityHashMap<>();
 	private int nodes;
 	private int chars;
+	private boolean repeated;
+	private boolean obfuscated;
 
 	private BodyLayout() {
 	}
 
 	static BodyLayout read(Component root) {
-		BodyLayout layout = new BodyLayout();
-		return layout.visit(root, 0, false, null) && !layout.parts.isEmpty() ? layout : null;
+		return read(root, null);
 	}
 
-	private boolean visit(Component node, int depth, boolean locked, UUID entity) {
+	// Only the sender-slot visibility check may inspect repeated, observed body payloads.
+	private static BodyLayout read(Component root, BodyLayout repeatable) {
+		BodyLayout layout = new BodyLayout();
+		return layout.visit(root, 0, false, null, repeatable) && !layout.parts.isEmpty() ? layout : null;
+	}
+
+	private boolean visit(Component node, int depth, boolean locked, UUID entity, BodyLayout repeatable) {
 		if (!(node instanceof MutableComponent) || depth > MAX_DEPTH || ++nodes > MAX_NODES) return false;
 		Style style = node.getStyle();
+		obfuscated |= style.isObfuscated();
 		locked |= style.getClickEvent() != null || style.getHoverEvent() != null
 				|| style.getInsertion() != null || style.isObfuscated();
 		if (style.getHoverEvent() != null) {
@@ -75,12 +83,14 @@ final class BodyLayout {
 		if (text != null && text.length() > MAX_TEXT - chars) return false;
 		if (text != null) chars += text.length();
 		if (text == null || !text.isEmpty()) {
-			// A repeated payload can be a duplicate placeholder, not necessarily another body slot.
-			if (positions.put(contents, parts.size()) != null) return false;
+			if (positions.putIfAbsent(contents, parts.size()) != null) {
+				if (repeatable == null || !repeatable.positions.containsKey(contents)) return false;
+				repeated = true;
+			}
 			parts.add(new Part(contents, text, locked, entity));
 		}
 		for (Component child : node.getSiblings()) {
-			if (!visit(child, depth + 1, locked, entity)) return false;
+			if (!visit(child, depth + 1, locked, entity, repeatable)) return false;
 		}
 		return true;
 	}
@@ -117,13 +127,60 @@ final class BodyLayout {
 		for (int i = 0; i < offset; i++) {
 			if (author.equals(parts.get(i).entity)) return true;
 		}
+		return hasNameBetween(0, offset, sender);
+	}
+
+	private boolean hasNameBetween(int from, int offset, BodyLayout sender) {
 		if (sender == null) return false;
 		Integer start = positions.get(sender.parts.getFirst().contents);
-		if (start == null || start + sender.parts.size() > offset) return false;
+		if (start == null || start < from || start + sender.parts.size() > offset) return false;
 		for (int i = 0; i < sender.parts.size(); i++) {
 			if (parts.get(start + i).contents != sender.parts.get(i).contents) return false;
 		}
 		return true;
+	}
+
+	/** An already correlated player packet, never an edit plan or a source of relay text. */
+	static boolean visibleSenderLine(Component root, BodyLayout approved, BodyLayout observed, BodyLayout sender, UUID author) {
+		BodyLayout line = read(root, observed);
+		if (line == null) return false;
+		if (!line.repeated && line.containsBody(approved, author, sender)) return true;
+		if (observed == null || line.obfuscated) return false;
+
+		// Every occurrence of a tracked payload must belong to a whole, ordered copy.
+		// Reject a partial reuse even if another copy ends the line.
+		int first = -1, end = 0;
+		for (int i = 0; i < line.parts.size();) {
+			if (!observed.positions.containsKey(line.parts.get(i).contents)) {
+				i++;
+				continue;
+			}
+			if (first < 0) first = i;
+			for (Part expected : observed.parts) {
+				if (i == line.parts.size()) return false;
+				Part actual = line.parts.get(i++);
+				if (actual.contents != expected.contents || actual.locked != expected.locked
+						|| !Objects.equals(actual.entity, expected.entity) || author.equals(actual.entity)
+						|| (sender != null && sender.positions.containsKey(actual.contents))) return false;
+			}
+			end = i;
+		}
+		if (line.repeated) return end == line.parts.size() && line.hasSenderBefore(first, sender, author);
+		if (first != 0) return false;
+		// Leading body: the last substantive component must identify this author. Allow
+		// closing punctuation such as '>', not another message after a quoted heading.
+		int tail = line.parts.size();
+		while (tail > end) {
+			Part part = line.parts.get(tail - 1);
+			if (part.locked || part.literal == null || !part.literal.chars().allMatch(c -> Character.isWhitespace(c)
+					|| Character.getType(c) == Character.END_PUNCTUATION || c == '>')) break;
+			tail--;
+		}
+		if (tail <= end) return false;
+		Part last = line.parts.get(tail - 1);
+		if (last.entity != null) return author.equals(last.entity);
+		return sender != null && last.contents == sender.parts.getLast().contents
+				&& line.hasNameBetween(end, tail, sender);
 	}
 
 	/**

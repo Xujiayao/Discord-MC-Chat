@@ -201,6 +201,105 @@ class BodyProjectorTest {
 	}
 
 	@Test
+	void repeatedBodyIsVisibleButNotAnEditingTarget() {
+		var name = Component.literal("Alice");
+		var body = Component.literal("left ").append(Component.literal(RAW));
+		var original = input(Component.literal("left ").append(Component.literal(RAW)));
+		for (var view : List.of(projector(), new BodyProjector(LocalRenderProfile.plain(0)))) {
+			view.sender(name);
+			view.observe(body);
+			assertSame(original, view.display(original));
+			var repeated = bind("%s", name.copy().append(": ").append(body.copy()).append(" / ").append(body.copy()));
+			assertTrue(view.isVisible(original, repeated));
+			assertSame(repeated, view.project(repeated));
+			assertEquals("Alice: left " + RAW + " / left " + RAW, repeated.name().getString());
+		}
+	}
+
+	@Test
+	void leadingBodyNeedsItsOwnPayloadAndASeparateTrailingAuthor() {
+		var name = Component.literal("Alice");
+		var source = Component.literal(RAW);
+		var original = input(Component.literal(RAW));
+		for (var view : List.of(projector(), new BodyProjector(LocalRenderProfile.plain(0)))) {
+			view.sender(name);
+			view.observe(source);
+			view.display(original);
+			var first = bind("%s", source.copy().append(" [SC] <").append(name.copy()).append(">"));
+			assertTrue(view.isVisible(original, first));
+			assertSame(first, view.project(first));
+			for (var id : List.of(AUTHOR, new UUID(0, 2))) {
+				var hover = new HoverEvent.ShowEntity(new HoverEvent.EntityTooltipInfo(EntityTypes.PLAYER, id, name));
+				var other = Component.literal("Alice").withStyle(s -> s.withHoverEvent(hover));
+				assertEquals(id.equals(AUTHOR), view.isVisible(original, bind("%s", source.copy().append(" <").append(other).append(">"))));
+			}
+			assertFalse(view.isVisible(original, bind("%s", Component.literal(RAW).append(" ").append(name))));
+			assertFalse(view.isVisible(original, bind("%s", source.copy().append(" ").append(Component.literal("Alice")))));
+			assertFalse(view.isVisible(original, bind("%s", first.name().copy().append(" redacted"))));
+			assertFalse(view.isVisible(original, bind("%s", first.name().copy().append("***"))));
+			assertFalse(view.isVisible(original, bind("%s", Component.literal("header ").append(first.name()))));
+			assertFalse(view.isVisible(original, bind("%s", source.copy().withStyle(ChatFormatting.OBFUSCATED).append(name))));
+			assertFalse(view.isVisible(original, first.withTargetName(Component.literal("private"))));
+		}
+	}
+
+	@Test
+	void specialLayoutsNeverUsePartialCopiesOrAmbiguousObservations() {
+		var name = Component.literal("Alice");
+		var a = Component.literal("a");
+		var b = Component.literal("b");
+		var body = Component.empty().append(a).append(b);
+		var original = input(body);
+		var repeated = name.copy().append(body).append(" / ").append(body.copy());
+		for (var observations : List.of(List.<Component>of(), List.of(body, body), List.of(Component.literal("other")))) {
+			var view = projector();
+			view.sender(name);
+			observations.forEach(view::observe);
+			view.display(original);
+			assertFalse(view.isVisible(original, bind("%s", repeated)));
+			assertFalse(view.isVisible(original, bind("%s", body.copy().append(name))));
+		}
+		var view = projector();
+		view.sender(name);
+		view.observe(body);
+		view.display(original);
+		var prefix = Component.literal("prefix");
+		for (var line : List.of(name.copy().append(body).append(a), name.copy().append(a).append(body),
+				name.copy().append(body).append(b).append(a), repeated.copy().append(" hidden"),
+				name.copy().append(body).append(body.copy().withStyle(ChatFormatting.OBFUSCATED)),
+				prefix.copy().append(prefix).append(repeated), body.copy().append(name).append(body))) {
+			assertFalse(view.isVisible(original, bind("%s", line)), line.getString());
+		}
+		assertFalse(view.isVisible(original, bind("%s", repeated).withTargetName(name)));
+		assertFalse(view.isVisible(input(repeated), bind("%2$s", name)));
+		assertFalse(view.isVisible(original.filter(FilterMask.FULLY_FILTERED), bind("%s", repeated)));
+		var chat = new ChatTypeDecoration("%s", List.of(Parameter.SENDER), Style.EMPTY);
+		var split = new ChatType(chat, ChatType.DEFAULT_CHAT_DECORATION);
+		assertFalse(view.isVisible(original, new ChatType.Bound(Holder.direct(split), repeated, Optional.empty())));
+	}
+
+	@Test
+	void leadingNameAndBodyCannotSharePayloadsOrHideBehindAnInteraction() {
+		var source = Component.literal(RAW);
+		var name = Component.literal("Alice");
+		var original = input(source);
+		var view = projector();
+		view.sender(name);
+		view.observe(source);
+		view.display(original);
+		var wrapped = Component.empty().withStyle(s -> s.withHoverEvent(new HoverEvent.ShowText(name))).append(source);
+		assertFalse(view.isVisible(original, bind("%s", wrapped.append(name))));
+		var shared = projector();
+		shared.sender(source);
+		shared.observe(source);
+		shared.display(original);
+		assertFalse(shared.isVisible(original, bind("%s", source.copy().append(" / ").append(source))));
+		var deep = source.copy().append(name);
+		for (int i = 0; i < 30; i++) deep = Component.empty().append(deep);
+		assertFalse(view.isVisible(original, bind("%s", deep)));
+	}
+
+	@Test
 	void aNameOrHeaderAloneIsNotEvidenceOfDeliveryEvenWithParsingDisabled() {
 		var view = new BodyProjector(LocalRenderProfile.plain(0));
 		var name = Component.literal("Alice");

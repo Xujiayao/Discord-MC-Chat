@@ -36,7 +36,7 @@ public final class BodyProjector {
 	}
 
 	public void observe(Component decorated) {
-		if (author != null || !profile.enabled()) return;
+		if (author != null) return;
 		// A nested, even identical, decoration cannot claim the outer invocation's body.
 		observed = sawDecoration ? null : inspect(decorated);
 		sawDecoration = true;
@@ -57,10 +57,12 @@ public final class BodyProjector {
 		try {
 			Component original = message.decoratedContent();
 			approved = displayed = inspect(original);
+			// Visibility is independent of the local rendering flags.
+			if (observed != null && !observed.agreesWith(approved)) observed = null;
 			if (approved == null || !profile.enabled()) return message;
 			if (sawDecoration) {
 				// The renderer may already hold a complete line. Do not also modify the underlying body.
-				if (observed != null && observed.agreesWith(approved)) edits = observed.edits(profile);
+				if (observed != null) edits = observed.edits(profile);
 				return message;
 			}
 			var changes = approved.edits(profile);
@@ -101,8 +103,8 @@ public final class BodyProjector {
 			ChatTypeDecoration chat = bound.chatType().value().chat();
 			Parameter slot = singleSlot(chat);
 			if (slot == Parameter.SENDER) {
-				BodyLayout line = inspect(bound.name());
-				return line != null && line.containsBody(approved, author, sender);
+				boolean singleLine = bound.targetName().isEmpty() && singleSlot(bound.chatType().value().narration()) == Parameter.SENDER;
+				return BodyLayout.visibleSenderLine(bound.name(), approved, singleLine ? observed : null, sender, author);
 			}
 			BodyLayout target = inspect(outgoing.decoratedContent());
 			if (target == null) return false;
