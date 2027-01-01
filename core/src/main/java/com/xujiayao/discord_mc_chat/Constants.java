@@ -27,6 +27,10 @@ public final class Constants {
 
 	public static final ObjectMapper JSON_MAPPER = new ObjectMapper();
 	public static final String VERSION = EnvironmentUtils.getDmccVersion();
+	public static final BuildInfo BUILD = BuildInfo.load();
+	public static final String GIT_COMMIT = BUILD.commit();
+	public static final String GIT_COMMIT_SHORT = BUILD.shortCommit();
+	public static final String VERSION_DISPLAY = VERSION + " (" + BUILD.label() + ")";
 
 	/**
 	 * Shared HTTP client used for every outbound request.

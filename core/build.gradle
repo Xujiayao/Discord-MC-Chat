@@ -4,6 +4,36 @@ base {
     archivesName = "Discord-MC-Chat-core"
 }
 
+// One Git snapshot for both inputs. Do not pick up a parent checkout around a source ZIP.
+def buildIdentity = [commit: 'unknown', dirty: false]
+if (rootProject.file('.git').exists()) {
+    try {
+        def status = providers.exec {
+            workingDir rootProject.projectDir
+            commandLine 'git', '--no-optional-locks', 'status', '--porcelain=v2', '--branch',
+                    '--no-ahead-behind', '--untracked-files=normal', '--ignore-submodules=none'
+            ignoreExitValue = true
+        }
+        if (status.result.get().exitValue == 0) {
+            def lines = status.standardOutput.asText.get().readLines()
+            def oid = lines.find { it.startsWith('# branch.oid ') }?.substring('# branch.oid '.length())
+            if (oid ==~ /[0-9a-f]{40}([0-9a-f]{24})?/) {
+                buildIdentity.commit = oid
+                buildIdentity.dirty = lines.any { !it.startsWith('# ') }
+            }
+        }
+    } catch (GradleException unavailable) {
+        logger.info('Git metadata unavailable; using unknown build identity.')
+    }
+}
+
+processResources {
+    inputs.properties(buildIdentity)
+    filesMatching('dmcc_build.properties') {
+        expand(buildIdentity)
+    }
+}
+
 dependencies {
     shadow api("net.dv8tion:JDA:${jda_version}") {
         exclude module: "opus-java" // for encoding audio into opus

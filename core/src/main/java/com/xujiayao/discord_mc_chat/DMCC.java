@@ -62,7 +62,7 @@ public final class DMCC {
 				}
 
 				// Pad the version string to ensure consistent formatting in the banner
-				String versionString = "%-34s".formatted(VERSION);
+				String versionString = "%-34s".formatted(Constants.VERSION_DISPLAY);
 
 				LOGGER.info("┌─────────────────────────────────────────────────────────────────────────────────┐");
 				LOGGER.info("│  ____  _                       _       __  __  ____       ____ _           _    │");
