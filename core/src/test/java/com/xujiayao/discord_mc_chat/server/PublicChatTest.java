@@ -1,7 +1,9 @@
 package com.xujiayao.discord_mc_chat.server;
 
+import com.xujiayao.discord_mc_chat.Constants;
 import com.xujiayao.discord_mc_chat.network.NetworkManager;
 import com.xujiayao.discord_mc_chat.network.message.LocalRenderProfile;
+import com.xujiayao.discord_mc_chat.network.packets.AuthPackets.HandshakePacket;
 import com.xujiayao.discord_mc_chat.network.packets.AuthPackets.LoginSuccessPacket;
 import com.xujiayao.discord_mc_chat.network.packets.ChatPackets;
 import com.xujiayao.discord_mc_chat.network.packets.Packet;
@@ -90,6 +92,11 @@ class PublicChatTest {
 	}
 
 	@Test void currentCodecAcceptsAllChatPayloads() {
+		var handshake = roundTrip(new HandshakePacket("SMP", Constants.VERSION, "26.4.1"));
+		assertEquals(Constants.VERSION, handshake.dmccVersion);
+		assertEquals(Constants.GIT_COMMIT, handshake.gitCommit);
+		assertEquals(Constants.BUILD.dirty(), handshake.gitDirty);
+		assertEquals(ChatPackets.PROTOCOL, handshake.chatProtocol);
 		var profile = new LocalRenderProfile(63, "zh_cn", "Asia/Shanghai", "点击", Map.of("a", new LocalRenderProfile.Alias("A", "red")), Set.of("test"));
 		var login = roundTrip(new LoginSuccessPacket("zh_cn", "channel", true, true, false, profile, false, false, "none"));
 		assertEquals(ChatPackets.PROTOCOL, login.chatProtocol);

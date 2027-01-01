@@ -1,5 +1,7 @@
 package com.xujiayao.discord_mc_chat.network;
 
+import com.xujiayao.discord_mc_chat.BuildInfo;
+import com.xujiayao.discord_mc_chat.Constants;
 import com.xujiayao.discord_mc_chat.client.ClientDMCC;
 import com.xujiayao.discord_mc_chat.client.PendingPacketQueue;
 import com.xujiayao.discord_mc_chat.network.packets.CommandPackets;
@@ -35,7 +37,7 @@ public final class NetworkManager {
 
 	// One entry per in-flight snapshot request, so that concurrent requests cannot clear or consume each
 	// other's responses
-	private static final Set<SnapshotRequest<CommandPackets.Info.ResponsePacket>> infoRequests = ConcurrentHashMap.newKeySet();
+	private static final Set<SnapshotRequest<ClientInfo>> infoRequests = ConcurrentHashMap.newKeySet();
 	private static final Set<SnapshotRequest<List<String>>> executeAutoCompleteRequests = ConcurrentHashMap.newKeySet();
 	private static final Set<SnapshotRequest<List<String>>> consoleAutoCompleteRequests = ConcurrentHashMap.newKeySet();
 
@@ -260,41 +262,32 @@ public final class NetworkManager {
 
 	// ===== Info Methods =====
 
-	public static void cacheInfoResponse(String clientName, CommandPackets.Info.ResponsePacket packet) {
-		if (packet == null) {
-			return;
-		}
+	/** Hub-local only: pair each response with its own connection, not a later lookup by name. */
+	public record ClientInfo(CommandPackets.Info.ResponsePacket packet, BuildInfo build) {}
 
-		String name = resolveInfoResponseName(clientName, packet);
-
-		if (packet.serverName == null || packet.serverName.isBlank()) {
-			// Written on the thread that received or created the packet, before it is published to any waiter
-			packet.serverName = name;
-		}
-
-		deliverSnapshotResponse(infoRequests, name, packet);
-	}
-
-	private static String resolveInfoResponseName(String clientName, CommandPackets.Info.ResponsePacket packet) {
-		String name = clientName;
-		if (name == null || name.isBlank()) {
-			name = packet.serverName;
-		}
-		if (name == null || name.isBlank()) {
-			name = "unknown";
-		}
-		return name;
+	public static void cacheInfoResponse(Channel channel, BuildInfo build, CommandPackets.Info.ResponsePacket packet) {
+		String name = clientChannels.get(channel);
+		if (name == null || !channel.isActive() || packet == null) return;
+		packet.serverName = name;
+		deliverSnapshotResponse(infoRequests, name, new ClientInfo(packet, build));
 	}
 
 	public static Map<String, CommandPackets.Info.ResponsePacket> requestInfoSnapshot(int timeoutSeconds) {
-		SnapshotRequest<CommandPackets.Info.ResponsePacket> request = beginSnapshotRequest(infoRequests);
+		var packets = new LinkedHashMap<String, CommandPackets.Info.ResponsePacket>();
+		requestClientInfo(timeoutSeconds).forEach((name, info) -> packets.put(name, info.packet()));
+		return packets;
+	}
+
+	public static Map<String, ClientInfo> requestClientInfo(int timeoutSeconds) {
+		SnapshotRequest<ClientInfo> request = beginSnapshotRequest(infoRequests);
 
 		if (!request.awaitingClients.isEmpty()) {
 			broadcastToClients(new CommandPackets.Info.RequestPacket(System.currentTimeMillis()));
 		} else if (clientInstance.get() != null) {
 			CommandPackets.Info.ResponsePacket localPacket = createResponsePacket();
-			request.awaitingClients.add(resolveInfoResponseName(localPacket.serverName, localPacket));
-			cacheInfoResponse(localPacket.serverName, localPacket);
+			String name = localPacket.serverName;
+			if (name == null || name.isBlank()) name = "unknown";
+			deliverSnapshotResponse(infoRequests, name, new ClientInfo(localPacket, Constants.BUILD));
 		}
 
 		long deadlineMillis = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(timeoutSeconds);

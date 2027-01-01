@@ -1,5 +1,6 @@
 package com.xujiayao.discord_mc_chat.server;
 
+import com.xujiayao.discord_mc_chat.BuildInfo;
 import com.xujiayao.discord_mc_chat.Constants;
 import com.xujiayao.discord_mc_chat.commands.impl.ConsoleCommand;
 import com.xujiayao.discord_mc_chat.commands.impl.ExecuteCommand;
@@ -97,6 +98,8 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 	private boolean initialOpSyncDone = false;
 	private int authFailureCount = 0;
 	private String clientName;
+	// One handler per connection. Publish the handshake value only with authenticated replies.
+	private BuildInfo clientBuild = BuildInfo.UNKNOWN;
 	private PlayerChatRoute chatRoute;
 
 	ServerHandler(NettyServer server) {
@@ -196,7 +199,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 								handleMinecraftSystemMessage(p, clientName, "source.me", "source.me", false);
 					}
 				}
-				case CommandPackets.Info.ResponsePacket p -> NetworkManager.cacheInfoResponse(clientName, p);
+				case CommandPackets.Info.ResponsePacket p -> NetworkManager.cacheInfoResponse(ctx.channel(), clientBuild, p);
 				case LatencyPingPacket p -> ctx.writeAndFlush(new LatencyPongPacket(p.sentAtMillis));
 				case CommandPackets.Execute.ResponsePacket p -> ExecuteCommand.completeRequest(p.requestId, p);
 				case CommandPackets.Console.ResponsePacket p -> ConsoleCommand.completeRequest(p.requestId, p);
@@ -289,6 +292,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 					}
 
 					this.clientName = p.serverName;
+					this.clientBuild = new BuildInfo(p.gitCommit, p.gitDirty);
 					this.expectedNonce = CryptUtils.generateRandomString(16);
 					ctx.writeAndFlush(new ChallengePacket(this.expectedNonce));
 				}

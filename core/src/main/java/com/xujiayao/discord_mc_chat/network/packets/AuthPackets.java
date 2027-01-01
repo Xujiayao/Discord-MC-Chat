@@ -1,5 +1,6 @@
 package com.xujiayao.discord_mc_chat.network.packets;
 
+import com.xujiayao.discord_mc_chat.Constants;
 import com.xujiayao.discord_mc_chat.network.message.LocalRenderProfile;
 
 import java.io.Serial;
@@ -76,12 +77,17 @@ public final class AuthPackets {
 		 * Minecraft version of the sender environment.
 		 */
 		public final String minecraftVersion;
+		// Optional since protocol 2: older peers omit these fields or ignore them.
+		public final String gitCommit;
+		public final boolean gitDirty;
 
 		public HandshakePacket(String serverName, String dmccVersion, String minecraftVersion) {
 			this.chatProtocol = ChatPackets.PROTOCOL;
 			this.serverName = serverName;
 			this.dmccVersion = dmccVersion;
 			this.minecraftVersion = minecraftVersion;
+			this.gitCommit = Constants.GIT_COMMIT;
+			this.gitDirty = Constants.BUILD.dirty();
 		}
 	}
 

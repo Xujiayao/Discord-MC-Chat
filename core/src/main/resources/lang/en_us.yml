@@ -94,8 +94,9 @@ commands:
           Online clients: ({}/{})
         {}
       no_clients: "- No DMCC clients online."
+      build_mismatch: "⚠ Some clients differ from the hub in commit or working tree status. Check the deployed JARs."
       clients: |
-        - [{}]
+        - [{}] {}
               Connection latency: {}ms
               Minecraft version: {}
               Online players: ({}/{})
