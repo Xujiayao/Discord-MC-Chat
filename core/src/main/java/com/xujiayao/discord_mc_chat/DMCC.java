@@ -62,7 +62,7 @@ public final class DMCC {
 				}
 
 				// Pad the version string to ensure consistent formatting in the banner
-				String versionString = "%-34s".formatted(Constants.VERSION_DISPLAY);
+				String versionString = "%-43s".formatted(Constants.VERSION_DISPLAY);
 
 				LOGGER.info("┌─────────────────────────────────────────────────────────────────────────────────┐");
 				LOGGER.info("│  ____  _                       _       __  __  ____       ____ _           _    │");
@@ -71,8 +71,8 @@ public final class DMCC {
 				LOGGER.info("│ | |_| | \\__ \\ (_| (_) | | | (_| |_____| |  | | |__|_____| |___| | | | (_| | |_  │");
 				LOGGER.info("│ |____/|_|___/\\___\\___/|_|  \\__,_|     |_|  |_|\\____|     \\____|_| |_|\\__,_|\\__| │");
 				LOGGER.info("│                                                                                 │");
-				LOGGER.info("│ Discord-MC-Chat (DMCC) {} Discord-MC-Chat Docs: │", versionString);
-				LOGGER.info("│ By Xujiayao                                          https://dmcc.xujiayao.com/ │");
+				LOGGER.info("│ Discord-MC-Chat (DMCC) by Xujiayao                               Documentation: │");
+				LOGGER.info("│ Version: {} https://dmcc.xujiayao.com/ │", versionString);
 				LOGGER.info("└─────────────────────────────────────────────────────────────────────────────────┘");
 
 				if (IS_MINECRAFT_ENV) {
