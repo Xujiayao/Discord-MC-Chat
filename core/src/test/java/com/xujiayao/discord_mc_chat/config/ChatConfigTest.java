@@ -21,7 +21,7 @@ class ChatConfigTest {
 	void renderingAndRoutingHaveIndependentSettings() throws IOException {
 		for (String mode : Set.of("single_server", "standalone")) {
 			var config = resource("config_" + mode);
-			assertEquals(2, config.path("version").asInt());
+			assertEquals(3, config.path("version").asInt());
 			var parsing = config.path("message_parsing");
 			assertFalse(parsing.has("overwrite_minecraft_source_messages"));
 			assertFalse(parsing.has("minecraft_to_minecraft"));
@@ -31,12 +31,22 @@ class ChatConfigTest {
 					assertTrue(parsing.path(target).path(key).isBoolean() && parsing.path(target).path(key).asBoolean());
 				}
 			}
-			assertFalse(config.path("account_linking").path("mention_notifications").path("source_player_chat").asBoolean(true));
 			assertEquals(mode.equals("standalone"), config.path("broadcasts").path("minecraft_to_minecraft").path("player").path("chat").asBoolean(false));
 		}
 		var client = resource("config_multi_server_client");
 		assertFalse(client.has("message_parsing"));
 		assertEquals(1, client.path("version").asInt());
+	}
+
+	@Test
+	void sameServerAlertsAreOnAndForwardingWithPersonalIgnoresIsOptIn() throws IOException {
+		for (String mode : Set.of("single_server", "standalone")) {
+			var config = resource("config_" + mode);
+			var notifications = config.path("account_linking").path("mention_notifications");
+			assertTrue(notifications.path("enable").booleanValue(), mode);
+			assertTrue(notifications.path("notify_on_same_server_mentions").booleanValue(), mode);
+			assertFalse(config.path("broadcasts").path("forward_chat_when_sender_is_ignored").booleanValue(), mode);
+		}
 	}
 
 	@Test

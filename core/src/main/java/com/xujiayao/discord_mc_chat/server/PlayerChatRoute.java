@@ -23,8 +23,8 @@ record PlayerChatRoute(String key, String discordId, boolean relay, boolean sour
 		}
 		return create(source, DiscordManager.playerChatChannelId(), destinations,
 				ConfigManager.getBoolean("account_linking.mention_notifications.enable", false)
-						&& ConfigManager.getBoolean("account_linking.mention_notifications.source_player_chat", false),
-				ConfigManager.getBoolean("broadcasts.standard_chat_filters_are_preferences", false));
+						&& ConfigManager.getBoolean("account_linking.mention_notifications.notify_on_same_server_mentions", true),
+				ConfigManager.getBoolean("broadcasts.forward_chat_when_sender_is_ignored", false));
 	}
 
 	static PlayerChatRoute create(String source, String discordId, List<String> destinations, boolean alerts, boolean personalFilters) {

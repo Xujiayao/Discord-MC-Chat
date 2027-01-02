@@ -4,7 +4,7 @@
 #
 # Config file for DMCC configuration version & mode:
 # Do NOT change these values manually!
-version: 2
+version: 3
 mode: standalone
 #
 # Discord-MC-Chat Docs:
@@ -47,10 +47,9 @@ discord:
     - "users"
 
 broadcasts:
-  # Applies to every source server. Enable only if omissions from the STANDARD public player
-  # loop are exclusively personal ignore/mute preferences on all of them, never access restrictions.
-  # This cannot opt a cancelled broadcast, filtered text or a diverted channel into the bridge.
-  standard_chat_filters_are_preferences: false
+  # Forward public chat to Discord and other servers even if some players ignore the sender.
+  # Enable only if personal ignores or mutes are the sole reason players are skipped on every server.
+  forward_chat_when_sender_is_ignored: false
   discord_to_minecraft: # true or false
     chat: true
     reaction: true
@@ -225,8 +224,8 @@ account_linking:
           - server: "CMP"
             op_level: 2
   mention_notifications:
-    enable: true
-    source_player_chat: false  # Additional live alerts, independent of minecraft_local.mentions
+    enable: true  # Master switch for in-game mention alerts
+    notify_on_same_server_mentions: true  # Include @mentions from players on the same server
     style: "title"  # action_bar, title, or chat
   discord_user_avatar_for_webhooks: false
   use_discord_role_color_for_mc_chats: true  # Hub-rendered names only, never the local chat template

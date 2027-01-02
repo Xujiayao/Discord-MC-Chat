@@ -209,8 +209,8 @@ multi_server:
 | 相对进程工作目录的路径 | 适用模式 | 当前配置版本 | 内容 |
 |---|---|---:|---|
 | `config/discord_mc_chat/mode.yml` | 游戏服 | 1 | 在两种游戏模式间选择，初始为单服 |
-| `config/discord_mc_chat/config.yml` | `single_server` | 2 | 一体化配置，含 Discord 和本服设置 |
-| 同上 | `standalone` | 2 | 中心连接、子服、跨服、Discord 和解析配置 |
+| `config/discord_mc_chat/config.yml` | `single_server` | 3 | 一体化配置，含 Discord 和本服设置 |
+| 同上 | `standalone` | 3 | 中心连接、子服、跨服、Discord 和解析配置 |
 | 同上 | `multi_server_client` | 1 | 子服身份、连接、子服命令权限 |
 | `config/discord_mc_chat/custom_messages/en_us.yml` | 中心 | 2 | 英文消息模板 |
 | `config/discord_mc_chat/custom_messages/zh_cn.yml` | 中心 | 2 | 简体中文消息模板 |
@@ -228,6 +228,11 @@ multi_server:
 
 `YamlUtils` 校验整数版本、缺键、多键、节点类型、必要占位符是否已填写。对于模板中的非空数组，逐项参照第一个示例元素检查结构。使用 `[]` 表达空列表；不要把 `false` 写成字符串，也不要让纯数字频道 ID 变成数字。主配置的 `mode` 必须和实际模式相符。当前不自动迁移、合并或覆盖旧配置。部署时备份旧文件，使用新模板重新配置，保留独立的账号数据；不要只改版本号。
 
+从第 2 版单服或独立中心主配置升级时，按新模板替换两个旧键：
+
+- `account_linking.mention_notifications.source_player_chat` → `account_linking.mention_notifications.notify_on_same_server_mentions`。同服玩家互相 @ 现在默认有提醒。想保持原来的静默效果，请将新键设为 `false`。
+- `broadcasts.standard_chat_filters_are_preferences` → `broadcasts.forward_chat_when_sender_is_ignored`。默认仍为 `false`，开启条件见[第 5.3 节](#05-preferences)。
+
 ### 3.2 按问题找到开关
 
 | 要做什么 | 位置 | 作用边界 |
@@ -237,11 +242,11 @@ multi_server:
 | 关闭普通跨服聊天 | `broadcasts.minecraft_to_minecraft.player.chat: false` | 仅独立中心；不影响 Discord 与来源服原生聊天 |
 | 不增强本服正文 | `message_parsing.minecraft_local` 六项都设为 `false` | 不取消原版、不关闭正常桥接、也不代替通知开关 |
 | 关闭中心对 MC 正文的某种转换 | `message_parsing.minecraft_relay.<能力>` | 作用于跨服和使用该解析器的中心输出，不影响本服正文 |
-| 关闭本服玩家聊天附加提醒 | `account_linking.mention_notifications.source_player_chat: false` | 不影响本地提及颜色、远服和 Discord 入站通知 |
+| 关闭同服玩家之间的 @ 提醒 | `account_linking.mention_notifications.notify_on_same_server_mentions: false` | 不影响本地提及颜色、远服和 Discord 入站通知 |
 | 关闭全部 DMCC 提及通知 | `account_linking.mention_notifications.enable: false` | 不关闭 Discord 自身的原生提醒 |
 | 关闭玩家命令回显 | `broadcasts.echo_player_command_to_source: false` | 不替代命令频道、跨服命令记录及日志镜像开关 |
 | 关闭游戏模式变化回显 | `broadcasts.echo_player_change_game_mode_to_source: false` | 仅停本服额外提示 |
-| 允许已确认的个人忽略筛选 | `broadcasts.standard_chat_filters_are_preferences: true` | 仅在理解第 5 节前提后使用；默认 `false` |
+| 有人屏蔽发言者时仍转发公开聊天 | `broadcasts.forward_chat_when_sender_is_ignored: true` | 仅当名单缩减只因个人屏蔽时开启；默认 `false` |
 
 `message_parsing.overwrite_minecraft_source_messages`、`message_parsing.minecraft_to_minecraft` 和自定义消息根节点 `overwrite` 已移除。注意：**`broadcasts.minecraft_to_minecraft` 仍存在**，前者描述解析能力，后者描述是否传给其他子服。
 
@@ -249,7 +254,7 @@ multi_server:
 
 模板是可编辑的起点，不是默认静默的沙盒。首次配置建议按下列顺序开放，能把故障定位到具体的一层：
 
-1. 只配置一个受控测试频道和所需的普通聊天方向。把不需要的事件频道置空，独立中心同时检查 `broadcasts.minecraft_to_minecraft` 下所有事件。先保留 `standard_chat_filters_are_preferences: false`。
+1. 只配置一个受控测试频道和所需的普通聊天方向。把不需要的事件频道置空，独立中心同时检查 `broadcasts.minecraft_to_minecraft` 下所有事件。先保留 `forward_chat_when_sender_is_ignored: false`。
 2. 关闭不需要的 `console_forwarding.enable`、`execute_messages_from_channel`、`discord_to_minecraft.command`、命令回显；不需要的 `channel_for_standalone` 置空。禁用日志发送与禁用频道命令不是同一个判断。
 3. 先关闭不需要的看板、MSPT 和自动更新。检查 `account_linking.require_linking`，防止在尚未连好机器人时意外限制玩家。确认测试环境的真实 OP 同步和昵称同步都按计划设置。
 4. 用普通短句验证双向，再依次启用自定义格式、提及、跨服、管理命令和日志。每增加一种输出都要核对**实际接收范围**，不要只查 Bot 的在线状态。
@@ -356,7 +361,7 @@ DMCC 不通过检索游戏聊天栏或日志还原游戏事件。`minecraft/comm
 
 以进度挑战为例：先在来源服用游戏资源解析标题和描述，再在中心选 `minecraft_to_xxxxx.player.advancement.challenge` 并代入姓名、标题、描述。Discord 分支用该文案发送；若启用了跨服，中心还会按 `minecraft_relay` 生成 Minecraft 正文片段，再放进 `xxxxx_to_minecraft.system_message`。即使 Discord 频道空白，另一分支仍可生成跨服提示。**改变 `system_message` 只能改变包裹层，不会改变原服已有的原版公告。**
 
-一般系统事件在单服以 Bot 发送，在多服以子服身份的 Webhook 发送。`enable_fake_user_style` 不把每一种系统公告都变成玩家发言。中心生成的若干系统、命令输出也可携带按中心解析器得到的提及信息；`source_player_chat` 以及第 5 节的事件 ID、重放抑制与来源服短时票据专为普通玩家聊天设计，不能外推至全部 `MinecraftEventPacket`。
+一般系统事件在单服以 Bot 发送，在多服以子服身份的 Webhook 发送。`enable_fake_user_style` 不把每一种系统公告都变成玩家发言。中心生成的若干系统、命令输出也可携带按中心解析器得到的提及信息；`notify_on_same_server_mentions` 以及第 5 节的事件 ID、重放抑制与来源服短时票据专为普通玩家聊天设计，不能外推至全部 `MinecraftEventPacket`。
 
 ### 4.7 远服如何还原 Minecraft 组件
 
@@ -416,9 +421,10 @@ DMCC 不通过检索游戏聊天栏或日志还原游戏事件。`minecraft/comm
 
 这里的“投递”是服务器已调用对应连接发送方法，不是玩家网络回执、客户端显示证明或 Discord 送达确认。聊天可信状态、是否有签名、一个 `void` 方法返回或某个事件回调达到末端，都不足以单独证明公开。
 
-### 5.3 个人接收偏好：何时可以声明
+<a id="05-preferences"></a>
+### 5.3 有人屏蔽发言者时，还要转发吗？
 
-`broadcasts.standard_chat_filters_are_preferences` 是**服务器对标准公开循环的行为声明**，默认 `false`，不是忽略审核的开关。独立模式下它适用于所有连接的子服。
+如果 Bob 屏蔽了 Alice，聊天模组可能在广播前把 Bob 从收件名单中移除。DMCC 默认不向 Discord 或其他服转发这条消息，因为单看名单无法知道 Bob 为什么被移除。只有确认这种删人**完全出于接收者个人的忽略或静音设置**，才将 `broadcasts.forward_chat_when_sender_is_ignored` 设为 `true`。独立中心的设置适用于所有子服。
 
 | 场景 | `false` | `true`，且部署符合声明 |
 |---|---|---|
@@ -697,11 +703,11 @@ account_linking:
 | `message_parsing.minecraft_relay.mentions` | `true` | 中心生成的 MC 提及分段及普通跨服提及提醒资格 |
 | `message_parsing.minecraft_to_discord.mentions` | `true` | 是否主动把可识别的别名转成 Discord 提及标记 |
 | `account_linking.mention_notifications.enable` | `true` | DMCC 提及提醒总开关 |
-| `account_linking.mention_notifications.source_player_chat` | `false` | 经允许的本服普通玩家聊天是否额外提醒 |
+| `account_linking.mention_notifications.notify_on_same_server_mentions` | `true` | 被同服玩家在普通聊天中 @ 时是否收到提醒，需同时开启总开关 |
 | `account_linking.mention_notifications.style` | `title` | `title` 标题、`action_bar` 动作栏或 `chat` 系统提示，附带声音 |
 | `account_linking.use_discord_role_color_for_mc_chats` | `true` | 中心为 MC 消息构造姓名片段时是否使用绑定角色颜色，不修改来源服原生姓名 |
 
-以 Alice 提及 Bob 为例：服主关闭来源提醒时，Bob 看到的 `[@Bob]` 仍可能有颜色；服主关闭提及染色、保留来源提醒时，Bob 仍可能收到标题。Discord 的 `allow_mentions` 只管 Discord 发送，不代替本服的可见性检查。
+Alice 和 Bob 同服时，Alice 在普通聊天里发 `@Bob`，符合接收条件的 Bob 默认会看到标题并听到提示音。只关闭 `notify_on_same_server_mentions`，Bob 仍可收到来自 Discord 和其他服的提醒；关闭 `enable` 才会停用全部游戏内提及提醒。两项都不影响正文高亮或 Discord 自身的通知。
 
 **来源服提醒流程：**
 
@@ -1291,7 +1297,7 @@ TCP 建立后的首次登录和已运行连接的意外断开不同。显式拒�
 | 修改中心地址/名称或更换普通路由 | 客户端身份变化会清除原身份积压；同身份的新路由另外剔除旧路由聊天 | 显示目录刷新、改变模板颜色本身不构成更换公开路由 |
 | 写完成回调迟到 | 仅当前写入器仍拥有原队首时才移除或把失败项放回首位 | 已被容量淘汰、换代或清空的项不能由旧回调重新插入 |
 
-路由标识由来源服名、已解析的 Discord 发送 ID、个人偏好声明、启用跨服时排序后的其他服名称构成。它用于防止错投，不是权限凭据。只改服务器列表的排列顺序不会改变路由；修改目标或筛选声明会改变路由。`source_player_chat` 是否开启不改变公开目标。**配置名单**决定有没有跨服路由，**中心收到每条消息时的活跃连接**决定本次具体发给哪些服。名单中存在别服但它离线时，中心仍可能收到公开消息，并不会等对方上线再送。
+路由标识由来源服名、已解析的 Discord 发送 ID、个人偏好声明、启用跨服时排序后的其他服名称构成。它用于防止错投，不是权限凭据。只改服务器列表的排列顺序不会改变路由；修改目标或筛选声明会改变路由。`notify_on_same_server_mentions` 是否开启不改变公开目标。**配置名单**决定有没有跨服路由，**中心收到每条消息时的活跃连接**决定本次具体发给哪些服。名单中存在别服但它离线时，中心仍可能收到公开消息，并不会等对方上线再送。
 
 中心按来源和事件 ID 在有序工作线程内去重，之后再执行目标操作。如果处理很慢，后来发言也会等待。到达中心后的 5 秒新鲜度和来源票据的 5 秒有效期各自计时，远服回游戏线程时还复查本地代次和等待时长。对于实时目标，通知、远服渲染与 Discord 提交分别处理，单个目标异常不以“回源补画”补偿。排队期间换服、写入失败、去重后某一目的地失败，都没有跨目标事务或持久化重试保证。`chat_busy`、丢弃和重试提示是故障线索；部分队列提示按类型每分钟最多记录一次，日志条数不等于丢包个数。
 
@@ -1350,7 +1356,7 @@ message_parsing:
 
 ```yaml
 broadcasts:
-  standard_chat_filters_are_preferences: false
+  forward_chat_when_sender_is_ignored: false
   discord_to_minecraft:
     chat: true
     command: false
@@ -1538,7 +1544,7 @@ git diff --check
 
 | 完整路径 | 类型 | 单服 | 中心 | 子端 |
 |---|---|---|---|---|
-| `version` | 数值 | `2` | `2` | `1` |
+| `version` | 数值 | `3` | `3` | `1` |
 | `mode` | 字符串 | `single_server` | `standalone` | `multi_server_client` |
 | `language` | 字符串 | 自动检测 | 自动检测 | — |
 
@@ -1557,7 +1563,7 @@ git diff --check
 
 | 完整路径 | 类型 | 单服 | 中心 | 子端 |
 |---|---|---|---|---|
-| `broadcasts.standard_chat_filters_are_preferences` | 布尔 | `false` | `false` | — |
+| `broadcasts.forward_chat_when_sender_is_ignored` | 布尔 | `false` | `false` | — |
 | `broadcasts.discord_to_minecraft.chat` | 布尔 | `true` | `true` | — |
 | `broadcasts.discord_to_minecraft.reaction` | 布尔 | `true` | `true` | — |
 | `broadcasts.discord_to_minecraft.edit` | 布尔 | `true` | `true` | — |
@@ -1659,7 +1665,7 @@ git diff --check
 | `account_linking.op_sync.role_mappings[].role` | 字符串 | 示例值 | 示例值 | — |
 | `account_linking.op_sync.role_mappings[].op_level` | 数值 | 示例值 | 示例值 | — |
 | `account_linking.mention_notifications.enable` | 布尔 | `true` | `true` | — |
-| `account_linking.mention_notifications.source_player_chat` | 布尔 | `false` | `false` | — |
+| `account_linking.mention_notifications.notify_on_same_server_mentions` | 布尔 | `true` | `true` | — |
 | `account_linking.mention_notifications.style` | 字符串 | `title` | `title` | — |
 | `account_linking.discord_user_avatar_for_webhooks` | 布尔 | `false` | `false` | — |
 | `account_linking.use_discord_role_color_for_mc_chats` | 布尔 | `true` | `true` | — |
@@ -1710,7 +1716,7 @@ git diff --check
 |---|---|---|
 | 保留本服原生行，只有远服转换 Markdown | 本地 `markdown: false`，中心 `minecraft_relay.markdown: true`，跨服 `player.chat: true`，有另一台活跃子服 | 已被上游消费的星号不会凭空恢复；本服也不会收到中心重排的行 |
 | 只在本服增强，不把聊天发出服 | 普通 Discord 目标置空，跨服普通聊天关，来源通知关；另查玩家命令、日志和其他独立事件 | 不会自动停用机器人、命令、更新或账号同步；若启动时没有可写频道，就没有来自该频道的动态显示词典 |
-| 不公开整句，但需要本服提醒 | 两个公开目标都关，通知总开关与 `source_player_chat` 都开；中心可达且通过公开准入 | 不向中心送整句，但会实时提交发言者显示名和有限词条。若要求不传任何相关数据，应关来源提醒 |
+| 不公开整句，但需要本服提醒 | 两个公开目标都关，通知总开关与 `notify_on_same_server_mentions` 都开（默认）；中心可达且通过公开准入 | 不向中心送整句，但会实时提交发言者显示名和有限词条。若要求不传任何相关数据，应关来源提醒 |
 | 只把 Discord 的普通新消息送进游戏 | 需要绑定可读频道，反向 `chat` 开；单独考虑互动、命令、Webhook 和控制台开关 | 没有一个独立的正向 `player.chat` 布尔键可保持原绑定不变又禁止写出。只读频道可保留反向；把频道名清空会双向失效 |
 | 开启多服但不要看到来源服的玩家命令 | Discord 命令目标置空、跨服 `player.command: false`、来源命令回显关，再评估 `source.*`、控制台与斜杠命令播报 | 不会阻止原版执行，也不能保证命令记录从未经过中心 |
 | 只让管理角色查询敏感日志 | 提高 `log` 等级，核对中心与所有子端阈值、每服覆盖、控制台与附件接收频道 | 自动补全不是授权，日志过滤不自动覆盖文件，绑定本身不代表管理员 |
