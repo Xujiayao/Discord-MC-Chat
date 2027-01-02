@@ -120,12 +120,9 @@ public final class LinkedAccountManager {
 		return count;
 	}
 
-	public static String unlinkByMinecraftUuid(String minecraftUuid, String minecraftName) {
+	public static String unlinkByMinecraftUuid(String minecraftUuid) {
 		String discordId = STORE.unlinkPlayer(minecraftUuid);
-		if (discordId != null) {
-			LOGGER.info(I18nManager.getDmccTranslation("linking.manager.unlinked_minecraft", minecraftName, minecraftUuid, resolveDiscordName(discordId), discordId));
-			OpSyncManager.syncAll();
-		}
+		if (discordId != null) OpSyncManager.syncAll();
 		return discordId;
 	}
 
@@ -135,10 +132,6 @@ public final class LinkedAccountManager {
 
 	public static List<String> getMinecraftUuidsByDiscordId(String discordId) {
 		return STORE.entries(discordId).stream().map(LinkEntry::minecraftUuid).toList();
-	}
-
-	public static boolean isMinecraftUuidLinked(String minecraftUuid) {
-		return STORE.owner(minecraftUuid) != null;
 	}
 
 	public static List<LinkEntry> getLinkEntriesByDiscordId(String discordId) {

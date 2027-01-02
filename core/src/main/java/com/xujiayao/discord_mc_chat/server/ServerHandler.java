@@ -220,15 +220,18 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 					// kept in memory for this process and persisted into links.json for the next restart.
 					NicknameSyncManager.rememberPlayerName(p.minecraftUuid, p.playerName);
 					LinkedAccountManager.updatePlayerName(p.minecraftUuid, p.playerName);
-					if (LinkedAccountManager.isMinecraftUuidLinked(p.minecraftUuid)) {
-						String discordId = LinkedAccountManager.getDiscordIdByMinecraftUuid(p.minecraftUuid);
-						// The Discord name is only rendered by the explicit command output
-						String discordName = p.joinCheck ? "" : DiscordManager.resolveDiscordUserName(discordId != null ? discordId : "");
-						if (p.joinCheck && discordId != null) {
-							// Lazy resync: joining is when a renamed Minecraft account gets noticed
+					String discordId = LinkedAccountManager.getDiscordIdByMinecraftUuid(p.minecraftUuid);
+					if (discordId != null) {
+						if (p.joinCheck) {
+							ctx.writeAndFlush(new CommandPackets.Link.ResponsePacket(p.minecraftUuid, null, true, "", true));
 							NicknameSyncManager.syncForDiscordUser(discordId);
+						} else {
+							DiscordManager.resolveDiscordUserNameAsync(discordId).thenAccept(name -> {
+								if (ctx.channel().isActive()) {
+									ctx.writeAndFlush(new CommandPackets.Link.ResponsePacket(p.minecraftUuid, null, true, name, false));
+								}
+							});
 						}
-						ctx.writeAndFlush(new CommandPackets.Link.ResponsePacket(p.minecraftUuid, null, true, discordName, p.joinCheck));
 					} else {
 						// A join check only needs a code while the reminder is enabled; an explicit
 						// /dmcc link always gets one so the player can refresh an expired code.
@@ -240,14 +243,18 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 					}
 				}
 				case CommandPackets.Unlink.RequestPacket p -> {
-					String unlinkedDiscordId = LinkedAccountManager.unlinkByMinecraftUuid(p.minecraftUuid, p.playerName);
-					String discordName = "";
-					if (unlinkedDiscordId != null) {
-						discordName = DiscordManager.resolveDiscordUserName(unlinkedDiscordId);
-						// The Discord nickname follows the linking state, so it goes away with the link
-						NicknameSyncManager.syncForDiscordUser(unlinkedDiscordId);
+					String discordId = LinkedAccountManager.unlinkByMinecraftUuid(p.minecraftUuid);
+					if (discordId == null) {
+						ctx.writeAndFlush(new CommandPackets.Unlink.ResponsePacket(p.minecraftUuid, false, ""));
+						return;
 					}
-					ctx.writeAndFlush(new CommandPackets.Unlink.ResponsePacket(p.minecraftUuid, unlinkedDiscordId != null, discordName));
+					NicknameSyncManager.syncForDiscordUser(discordId);
+					DiscordManager.resolveDiscordUserNameAsync(discordId).thenAccept(name -> {
+						LOGGER.info(I18nManager.getDmccTranslation("linking.manager.unlinked_minecraft", p.playerName, p.minecraftUuid, name, discordId));
+						if (ctx.channel().isActive()) {
+							ctx.writeAndFlush(new CommandPackets.Unlink.ResponsePacket(p.minecraftUuid, true, name));
+						}
+					});
 				}
 				case null, default -> logUnexpectedPacket(packet);
 			}

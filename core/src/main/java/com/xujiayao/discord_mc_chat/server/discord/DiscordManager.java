@@ -102,7 +102,7 @@ public final class DiscordManager {
 	private static final BoundedCache<String, String> DISCORD_NAME_CACHE = new BoundedCache<>(DISCORD_NAME_CACHE_CAPACITY, null);
 	private static final Set<String> CONSOLE_FORWARDING_DISABLED_CLIENTS = ConcurrentHashMap.newKeySet();
 	private static final Pattern EMOJI_ALIAS_PATTERN = Pattern.compile("(:[^:]+:)");
-	private static JDA jda;
+	private static volatile JDA jda;
 	// Pin by ID for the lifetime of this hub, including reconnects and display directory updates.
 	private static volatile PlayerChatBinding playerChat = PlayerChatBinding.DISABLED;
 
@@ -263,24 +263,26 @@ public final class DiscordManager {
 		return jda;
 	}
 
-	/**
-	 * Resolves a Discord username from a user ID via JDA, caching the result to avoid repeated blocking API calls.
-	 * Falls back to the raw ID when JDA is unavailable or the user cannot be found.
-	 */
+	/** Blocking lookup for the command worker. */
 	public static String resolveDiscordUserName(String discordId) {
+		return resolveDiscordUserNameAsync(discordId).join();
+	}
+
+	/** A failed or slow lookup still yields a usable ID for the original requester. */
+	public static CompletableFuture<String> resolveDiscordUserNameAsync(String discordId) {
 		String cached = DISCORD_NAME_CACHE.get(discordId);
-		if (cached != null) {
-			return cached;
-		}
-		if (jda == null) {
-			return discordId;
-		}
+		if (cached != null) return CompletableFuture.completedFuture(cached);
+		JDA api = jda;
+		if (api == null) return CompletableFuture.completedFuture(discordId);
 		try {
-			String name = jda.retrieveUserById(discordId).complete().getName();
-			DISCORD_NAME_CACHE.put(discordId, name);
-			return name;
-		} catch (Exception e) {
-			return discordId;
+			return api.retrieveUserById(discordId).submit().thenApply(user -> {
+				if (jda != api) return discordId;
+				String name = user.getName();
+				DISCORD_NAME_CACHE.put(discordId, name);
+				return name;
+			}).completeOnTimeout(discordId, 5, TimeUnit.SECONDS).exceptionally(_ -> discordId);
+		} catch (RuntimeException unavailable) {
+			return CompletableFuture.completedFuture(discordId);
 		}
 	}
 
