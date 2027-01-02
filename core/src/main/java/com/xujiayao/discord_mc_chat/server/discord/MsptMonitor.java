@@ -195,8 +195,7 @@ public final class MsptMonitor {
 			}
 		}
 
-		// Message keys, per-server iteration order, thresholds and placeholder values are unchanged; only the
-		// point in time at which the messages are sent moved out of the lock.
+		// Dispatch outside the monitor lock.
 		for (PendingNotification notification : notifications) {
 			notifyMspt(notification.messageKey(), notification.packet(), threshold, notification.nextCheckEpochSeconds());
 		}

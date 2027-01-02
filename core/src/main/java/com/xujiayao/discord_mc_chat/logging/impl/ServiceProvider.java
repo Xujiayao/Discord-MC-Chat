@@ -19,12 +19,7 @@ import org.slf4j.spi.SLF4JServiceProvider;
  */
 public final class ServiceProvider implements SLF4JServiceProvider {
 
-	/**
-	 * Declare the version of the SLF4J API this implementation is compiled against.
-	 * The value of this field is modified with each major release.
-	 * <p>
-	 * To avoid constant folding by the compiler, this field must *not* be final.
-	 */
+	// SLF4J reads the API version at runtime; keep this field mutable to prevent constant folding.
 	public static String REQUESTED_API_VERSION = "2.0.99"; // !final
 
 	private final IMarkerFactory markerFactory;

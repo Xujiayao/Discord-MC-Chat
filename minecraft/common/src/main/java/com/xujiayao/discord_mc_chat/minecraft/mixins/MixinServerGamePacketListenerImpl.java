@@ -30,7 +30,7 @@ final class MixinServerGamePacketListenerImpl {
 	@Shadow
 	public ServerPlayer player;
 
-	// Select the ordinary packet continuation by its descriptor, not the synthetic lambda number.
+	// A descriptor survives loader-specific lambda renumbering.
 	@ModifyArg(method = "desc=/^\\(Lnet\\/minecraft\\/network\\/protocol\\/game\\/ServerboundChatPacket;Ljava\\/util\\/Optional;\\)V$/",
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/util/FutureChain;append(Ljava/util/concurrent/CompletableFuture;Ljava/util/function/Consumer;)V"), index = 1, allow = 1)
 	private Consumer<FilteredText> dmccWrapChat(Consumer<FilteredText> original) {
@@ -65,10 +65,7 @@ final class MixinServerGamePacketListenerImpl {
 		return ChatAttempt.sending(player, packet);
 	}
 
-	/**
-	 * A player who is held until they link a Discord account must not move. Dropping the packet also
-	 * drops the vanilla correction, so the client is pulled back explicitly.
-	 */
+	// Cancelling movement also suppresses vanilla position correction.
 	@Inject(method = "handleMovePlayer", at = @At("HEAD"), cancellable = true)
 	private void dmccBlockFrozenMovement(CallbackInfo ci) {
 		if (PlayerFreezeManager.isFrozen(player)) {
@@ -77,11 +74,7 @@ final class MixinServerGamePacketListenerImpl {
 		}
 	}
 
-	/**
-	 * Everything a frozen player could use to change the world, their inventory or another entity.
-	 * Chat and commands are not in this list on purpose: the reply that explains how to link has to
-	 * reach the player, and {@code /dmcc link} has to stay usable.
-	 */
+	// Keep chat, /dmcc link and teleport confirmations available during a freeze.
 	@Inject(method = {
 			"handlePlayerAction",
 			"handleUseItem",
@@ -120,7 +113,5 @@ final class MixinServerGamePacketListenerImpl {
 				command,
 				player
 		));
-
-		// No need to cancel, because vanilla Minecraft does not broadcast commands
 	}
 }

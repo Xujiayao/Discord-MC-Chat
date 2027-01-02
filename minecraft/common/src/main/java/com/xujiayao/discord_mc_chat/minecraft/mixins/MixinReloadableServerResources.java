@@ -18,7 +18,7 @@ import java.util.concurrent.CompletableFuture;
 @Mixin(ReloadableServerResources.class)
 final class MixinReloadableServerResources {
 
-	// NeoForge recompilation changes synthetic lambda numbers; observe the named method's future.
+	// NeoForge recompilation renumbers lambdas. Observe the named method's future on success and failure.
 	@Inject(method = "loadResources", at = @At("RETURN"))
 	private static void loadResources(CallbackInfoReturnable<CompletableFuture<ReloadableServerResources>> cir) {
 		cir.getReturnValue().whenComplete((resources, throwable) -> EventManager.post(new MinecraftEvents.ReloadResources()));

@@ -32,7 +32,7 @@ public final class LoginGate {
 	private LoginGate() {
 	}
 
-	/** Return true to defer login until a later tick. */
+	/** Returns true while waiting for the hub or closing a denied connection. */
 	public static boolean shouldHold(MinecraftServer server, Connection connection, ServerLoginPacketListenerImpl listener, GameProfile profile) {
 		if (!Constants.REQUIRE_LINKING_ENABLED.get() || !"kick".equals(Constants.UNLINKED_PLAYER_ACTION.get())) {
 			return false;
@@ -47,7 +47,6 @@ public final class LoginGate {
 			return false;
 		}
 
-		// A login that was abandoned before it could be answered would otherwise stay here forever
 		PENDING.values().removeIf(pending -> !pending.connection.isConnected());
 
 		Pending pending = PENDING.get(profile.id());
@@ -79,8 +78,7 @@ public final class LoginGate {
 			return false;
 		}
 
-		// The entry stays until the connection closes, so the ticks that follow cannot start the
-		// exchange over again
+		// Keep the denial until disconnect so later ticks cannot restart the check.
 		pending.denied = true;
 		listener.disconnect(Component.literal(
 				I18nManager.getDmccTranslation("linking.require_linking.kick", pending.code == null ? "" : pending.code)));

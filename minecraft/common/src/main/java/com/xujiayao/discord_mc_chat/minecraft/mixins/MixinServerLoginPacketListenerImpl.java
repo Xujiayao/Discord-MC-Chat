@@ -26,8 +26,7 @@ final class MixinServerLoginPacketListenerImpl {
 	@Final
 	private Connection connection;
 
-	// Cancelling leaves the login in its verifying state, so vanilla calls this method again on the
-	// next tick: that is what holds the player on "Logging in..." instead of dropping them
+	// Cancellation preserves VERIFYING so vanilla retries on the next tick.
 	@Inject(method = "verifyLoginAndFinishConnectionSetup", at = @At("HEAD"), cancellable = true)
 	private void holdUnlinkedPlayer(GameProfile profile, CallbackInfo ci) {
 		if (LoginGate.shouldHold(server, connection, (ServerLoginPacketListenerImpl) (Object) this, profile)) {

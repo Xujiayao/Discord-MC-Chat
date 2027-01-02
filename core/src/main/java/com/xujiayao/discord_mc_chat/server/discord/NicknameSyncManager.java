@@ -51,11 +51,9 @@ import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
  */
 public final class NicknameSyncManager {
 
-	// Coalesces repeated member updates into one check; a write of our own therefore only causes a
-	// compare-and-do-nothing run, never a write loop.
+	// Coalesce gateway updates, including echoes of the bot's own nickname changes.
 	private static final long DEBOUNCE_MILLIS = 1_500L;
 
-	// Linked accounts are few; a periodic comparison heals missed gateway events and failed writes.
 	private static final long RECONCILE_INTERVAL_MINUTES = 5L;
 
 	private static final long MEMBER_REST_TIMEOUT_SECONDS = 10L;
@@ -64,8 +62,7 @@ public final class NicknameSyncManager {
 
 	private static final int MAX_TRACKED_ENTRIES = 4096;
 
-	// A guild is considered to need an explicit member load only when it is clearly incomplete; the
-	// member count is approximate on Discord's side, so a small difference is normal after chunking.
+	// Discord member counts are approximate even after chunking.
 	private static final int INCOMPLETE_MEMBER_FRACTION = 2;
 
 	private static final String PLAYER_NAME_PLACEHOLDER = "{player_name}";
@@ -73,16 +70,15 @@ public final class NicknameSyncManager {
 	private static final String DISCORD_NAME_PLACEHOLDER = "{discord_name}";
 	private static final String UNRESOLVED_NAME = "N/A";
 
-	// Freshest Minecraft name per UUID, filled from link/join packets so a rename is picked up without
-	// waiting for a process restart (MojangUtils caches names for the lifetime of the process).
+	// Prefer names seen on the game server over older cached profile names.
 	private static final Map<String, String> KNOWN_PLAYER_NAMES = new ConcurrentHashMap<>();
 
-	// Negative cache for guild/user pairs the REST lookup proved absent, to avoid a REST call per guild.
+	// Back off after missing members and transient REST failures alike.
 	private static final Map<String, Long> MISSING_MEMBER_UNTIL = new ConcurrentHashMap<>();
 
 	private static final Map<String, ScheduledFuture<?>> PENDING_USER_SYNC = new ConcurrentHashMap<>();
 
-	// One warning per reason/target per session, so permission or hierarchy problems cannot flood the log.
+	// Deduplicate warnings per reason and target until reset or eviction.
 	private static final Set<String> WARNED = ConcurrentHashMap.newKeySet();
 
 	private static ScheduledExecutorService executor;
@@ -92,9 +88,7 @@ public final class NicknameSyncManager {
 	private NicknameSyncManager() {
 	}
 
-	/**
-	 * Starts the periodic reconciliation. Does nothing when the feature is disabled; idempotent.
-	 */
+	/** Schedule periodic checks for linked users. */
 	public static void start() {
 		if (!isEnabled()) {
 			return;
@@ -118,10 +112,7 @@ public final class NicknameSyncManager {
 		}
 	}
 
-	/**
-	 * Re-applies the expected nickname to every member of every guild DMCC is in, including the
-	 * nicknames that were changed while DMCC was offline. Runs asynchronously; the caller never blocks.
-	 */
+	/** Queue a full scan of all guilds at startup or reload. */
 	public static void sweepAll() {
 		if (!isEnabled()) {
 			return;
@@ -129,13 +120,7 @@ public final class NicknameSyncManager {
 		submit(NicknameSyncManager::beginSweep);
 	}
 
-	/**
-	 * Re-applies the expected nickname of one Discord user in every guild DMCC shares with them.
-	 * <p>
-	 * For an unlinked user the expected nickname is null, which removes a nickname that was set by hand.
-	 *
-	 * @param discordId The Discord user ID, ignored when null.
-	 */
+	/** Reconcile this user across shared guilds, clearing their nickname if unlinked. */
 	public static void syncForDiscordUser(String discordId) {
 		if (discordId == null || !isEnabled()) {
 			return;
@@ -154,14 +139,7 @@ public final class NicknameSyncManager {
 		});
 	}
 
-	/**
-	 * Handles any Discord member update. The expected nickname is re-applied (linked members) or the
-	 * nickname is cleared (unlinked members); updates are coalesced per user to avoid a storm when a
-	 * member edits themselves repeatedly. Uses the generic member update event, which JDA also fires for
-	 * members that were not cached yet.
-	 *
-	 * @param discordId The Discord user ID, ignored when null.
-	 */
+	/** Generic member updates include previously uncached members. Debounce by user. */
 	public static void onMemberUpdated(String discordId) {
 		if (discordId == null || !isEnabled() || !running) {
 			return;
@@ -196,10 +174,7 @@ public final class NicknameSyncManager {
 		}
 	}
 
-	/**
-	 * Handles a guild member joining: clears the negative cache entry for that guild/user pair (the member
-	 * demonstrably exists now) and re-applies the expected nickname immediately.
-	 */
+	/** A join invalidates the guild-specific negative cache immediately. */
 	public static void onMemberJoined(String guildId, String discordId) {
 		if (guildId != null && discordId != null) {
 			MISSING_MEMBER_UNTIL.remove(guildId + ":" + discordId);
@@ -207,10 +182,7 @@ public final class NicknameSyncManager {
 		syncForDiscordUser(discordId);
 	}
 
-	/**
-	 * Remembers the freshest Minecraft player name for a UUID. Called from link/join handling so the
-	 * nickname template follows renames instead of the process-lifetime Mojang name cache.
-	 */
+	/** Remember the latest player name reported during login or linking. */
 	public static void rememberPlayerName(String uuid, String name) {
 		if (uuid == null || uuid.isBlank() || name == null || name.isBlank()) {
 			return;
@@ -373,7 +345,6 @@ public final class NicknameSyncManager {
 		List<LinkedAccountManager.LinkEntry> entries = LinkedAccountManager.getLinkEntriesByDiscordId(member.getId());
 		String expected;
 		if (entries.isEmpty()) {
-			// Unlinked members must keep their plain Discord username
 			expected = null;
 		} else {
 			PlayerNameResolution playerName = resolvePlayerName(entries);
@@ -391,7 +362,7 @@ public final class NicknameSyncManager {
 		}
 
 		if (Objects.equals(member.getNickname(), expected)) {
-			// Nothing to change: do not warn for members the bot could not manage anyway (e.g. the guild owner)
+			// Check permissions only when a change is needed.
 			return SyncResult.UNCHANGED;
 		}
 
@@ -406,7 +377,6 @@ public final class NicknameSyncManager {
 
 	private static boolean applyNickname(Guild guild, Member member, String expected, boolean announce) {
 		if (Objects.equals(member.getNickname(), expected)) {
-			// Steady state: nothing to do and no REST call to make
 			return false;
 		}
 
@@ -422,8 +392,7 @@ public final class NicknameSyncManager {
 							"discord.nickname_sync.update_failed", member.getUser().getName(), guild.getName(),
 							String.valueOf(error.getMessage())));
 		} catch (Exception e) {
-			// Permission/hierarchy can change between the checks above and this call; log once and let the
-			// next trigger or the periodic reconciliation retry instead of aborting the whole scan.
+			// Hierarchy can change between the permission check and the write.
 			warnOnce("update_failed:" + guild.getId() + ":" + member.getId() + ":" + e.getClass().getSimpleName(),
 					"discord.nickname_sync.update_failed", member.getUser().getName(), guild.getName(), e.toString());
 			return false;
@@ -457,7 +426,7 @@ public final class NicknameSyncManager {
 						String.valueOf(e.getErrorResponse()));
 			}
 		} catch (Exception e) {
-			// Timeout or transient HTTP failure: the next trigger/reconciliation retries; no REST storm.
+			// Apply the same retry delay as a missing member.
 		}
 
 		cacheMissingMember(cacheKey);
@@ -471,14 +440,7 @@ public final class NicknameSyncManager {
 		MISSING_MEMBER_UNTIL.put(cacheKey, System.currentTimeMillis() + MISSING_MEMBER_TTL_MILLIS);
 	}
 
-	/**
-	 * Picks the player name of the newest linked Minecraft account that can be resolved; an older link is
-	 * used as a fallback when the newest account cannot be resolved, instead of writing a placeholder into
-	 * the nickname. Package-private with injected lookups so the selection is unit-testable.
-	 *
-	 * @return The resolved name, or a failure description that lists every linked account and why it could
-	 * not be resolved.
-	 */
+	/** Try linked accounts newest first, keeping the current nickname if no name resolves. */
 	static PlayerNameResolution choosePlayerName(List<LinkedAccountManager.LinkEntry> entries,
 	                                             Function<String, String> knownNameLookup,
 	                                             BiFunction<String, String, MojangUtils.PlayerNameLookup> mojangLookup) {
@@ -502,12 +464,10 @@ public final class NicknameSyncManager {
 				return new PlayerNameResolution(knownName, null);
 			}
 
-			// Persisted at link time and refreshed on every join, so a restart does not need a Mojang lookup.
 			if (entry.playerName() != null && !entry.playerName().isBlank()) {
 				return new PlayerNameResolution(entry.playerName(), null);
 			}
 
-			// Only legacy entries that never stored a name reach this fallback.
 			MojangUtils.PlayerNameLookup lookup = mojangLookup.apply(uuid, null);
 			if (lookup != null && lookup.name() != null && !lookup.name().isBlank()) {
 				if (!UNRESOLVED_NAME.equals(lookup.name()) && !lookup.name().equals(uuid)) {
@@ -531,12 +491,7 @@ public final class NicknameSyncManager {
 		return choosePlayerName(entries, KNOWN_PLAYER_NAMES::get, MojangUtils::lookupPlayerName);
 	}
 
-	/**
-	 * Renders the configured template, sanitizes it and truncates it to Discord's nickname limit.
-	 *
-	 * @return The nickname to apply, or null when the template renders to nothing (a configuration error
-	 * that must never clear a nickname).
-	 */
+	/** Skip invalid empty output so a linked member keeps their current nickname. */
 	static String renderNickname(String template, String playerName, String discordName) {
 		if (template == null) {
 			return null;
@@ -554,9 +509,6 @@ public final class NicknameSyncManager {
 		return truncateNickname(rendered);
 	}
 
-	/**
-	 * Replaces control characters (including line breaks) with spaces and trims the result.
-	 */
 	static String sanitizeNickname(String value) {
 		if (value == null) {
 			return "";
@@ -576,9 +528,7 @@ public final class NicknameSyncManager {
 		return sanitized.substring(start, end);
 	}
 
-	/**
-	 * Truncates by Unicode code points so an emoji cannot be cut in half.
-	 */
+	/** Truncate at a code point boundary to preserve surrogate pairs. */
 	static String truncateNickname(String value) {
 		if (value == null) {
 			return null;
@@ -598,9 +548,6 @@ public final class NicknameSyncManager {
 		return cached == 0 || cached < expectedCount / INCOMPLETE_MEMBER_FRACTION;
 	}
 
-	/**
-	 * @return The configured template, or null when nickname syncing is disabled or misconfigured.
-	 */
 	private static String template() {
 		if (!isEnabled()) {
 			return null;
@@ -623,9 +570,6 @@ public final class NicknameSyncManager {
 		return (jda != null && jda.getStatus() == JDA.Status.CONNECTED) ? jda : null;
 	}
 
-	/**
-	 * Bots are never renamed: DMCC's own user is one, and other bots are not DMCC's business.
-	 */
 	private static boolean isUntouchable(Member member) {
 		return member.getUser().isBot();
 	}
@@ -668,7 +612,7 @@ public final class NicknameSyncManager {
 	private static ScheduledExecutorService getOrCreateExecutor() {
 		synchronized (NicknameSyncManager.class) {
 			if (!running) {
-				// Never resurrect the executor after shutdown (for example while JDA is tearing down).
+				// Late JDA callbacks must not restart a stopped worker.
 				throw new RejectedExecutionException("Nickname sync is not running");
 			}
 			if (executor == null || executor.isShutdown()) {

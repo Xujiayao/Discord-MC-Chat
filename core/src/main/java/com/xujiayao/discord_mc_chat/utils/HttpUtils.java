@@ -15,10 +15,6 @@ import static com.xujiayao.discord_mc_chat.Constants.OK_HTTP_CLIENT;
  */
 public final class HttpUtils {
 
-	/**
-	 * Cache policy for requests that must bypass any local cache; all three directives end up in the
-	 * {@code Cache-Control} request header, so none of them can be dropped.
-	 */
 	private static final CacheControl NO_CACHE = new CacheControl.Builder()
 			.noCache()
 			.noStore()
@@ -28,18 +24,11 @@ public final class HttpUtils {
 	private HttpUtils() {
 	}
 
-	/**
-	 * @throws IOException If the request fails or returns a non-successful status code
-	 */
+	/** Throws on transport errors and unsuccessful HTTP responses. */
 	public static String get(String url) throws IOException {
 		return execute(OK_HTTP_CLIENT, new Request.Builder().url(url).build());
 	}
 
-	/**
-	 * Performs a GET request while forcing network usage to bypass local cache.
-	 *
-	 * @throws IOException If the request fails or returns a non-successful status code
-	 */
 	public static String getNoCache(String url) throws IOException {
 		Request request = new Request.Builder()
 				.url(url)
@@ -49,11 +38,6 @@ public final class HttpUtils {
 		return execute(OK_HTTP_CLIENT, request);
 	}
 
-	/**
-	 * Performs a GET request with a caller-supplied client, so a call site can use its own timeouts.
-	 *
-	 * @throws IOException If the request fails or returns a non-successful status code
-	 */
 	static String get(OkHttpClient client, String url) throws IOException {
 		return execute(client, new Request.Builder().url(url).build());
 	}

@@ -23,19 +23,13 @@ import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 public final class LogFileUtils {
 
 	private static final String LOGS_DIR = "./logs";
-	// Log contents are returned to the caller as a single byte[] (and, for Discord, re-uploaded as an
-	// attachment), so an unbounded read of a huge file - or of a small .gz that decompresses without
-	// bound - is an OOM. 8 MiB keeps a full log comfortably below Discord's default 10 MiB upload cap.
+	// Replies buffer the entire attachment. The cap applies after decompression.
 	private static final int MAX_LOG_FILE_BYTES = 8 * 1024 * 1024;
 
 	private LogFileUtils() {
 	}
 
-	/**
-	 * Lists available log files in the given directory, newest name first.
-	 *
-	 * @return A list of log file names
-	 */
+	/** Lists .log and .log.gz files in descending filename order. */
 	public static List<String> listLogFiles() {
 		Path dir = Paths.get(LOGS_DIR);
 
@@ -58,19 +52,12 @@ public final class LogFileUtils {
 		}
 	}
 
-	/**
-	 * Reads a log file, decompressing .gz files if necessary.
-	 *
-	 * @param fileName The file name to read
-	 * @return The file content as bytes, or null if the file does not exist
-	 */
+	/** Returns the decoded log bytes or null if the file is unavailable, rejected or too large. */
 	public static byte[] readLogFile(String fileName) {
 		Path logsDir = Paths.get(LOGS_DIR).toAbsolutePath().normalize();
 		Path filePath = logsDir.resolve(fileName).normalize();
 
-		// The name is user input (commands/impl/LogCommand), so a path that normalizes outside the
-		// logs directory ("../../config/discord_mc_chat/config.yml") must be refused instead of
-		// handed back - it would expose the bot token and shared secret to the requester.
+		// Restrict user-supplied paths to the log directory.
 		if (!filePath.startsWith(logsDir)) {
 			LOGGER.error(I18nManager.getDmccTranslation("commands.log.read_failed", fileName));
 			return null;
@@ -82,7 +69,6 @@ public final class LogFileUtils {
 
 		try {
 			if (fileName.endsWith(".gz")) {
-				// Decompress gzip file
 				try (InputStream fis = Files.newInputStream(filePath);
 				     GZIPInputStream gzis = new GZIPInputStream(fis)) {
 					return readBounded(gzis, fileName);
@@ -100,18 +86,11 @@ public final class LogFileUtils {
 		}
 	}
 
-	/**
-	 * Reads a stream into memory, refusing to grow beyond {@link #MAX_LOG_FILE_BYTES}.
-	 *
-	 * @return The content, or null when the limit is exceeded
-	 */
 	private static byte[] readBounded(InputStream in, String fileName) throws IOException {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		byte[] buffer = new byte[8192];
 		int read;
 		while ((read = in.read(buffer)) != -1) {
-			// The compressed size says nothing about the decompressed size, so the limit is enforced
-			// while reading rather than by checking the file size up front.
 			if (out.size() + read > MAX_LOG_FILE_BYTES) {
 				LOGGER.error(I18nManager.getDmccTranslation("commands.log.read_failed", fileName));
 				return null;

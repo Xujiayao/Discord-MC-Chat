@@ -21,9 +21,7 @@ public final class StringUtils {
 		return value == null || value.isBlank() ? fallback : value;
 	}
 
-	/**
-	 * Escapes control characters into their literal two-character sequences.
-	 */
+	/** Escape control characters while preserving literal backslashes in paths and banners. */
 	public static String escape(String s) {
 		StringBuilder sb = new StringBuilder(s.length());
 		for (int i = 0; i < s.length(); i++) {
@@ -40,13 +38,7 @@ public final class StringUtils {
 		return sb.toString();
 	}
 
-	/**
-	 * Formats a string with placeholders. Supports DMCC-style sequential <code>{}</code> and indexed
-	 * <code>{n}</code> placeholders, plus Minecraft-style sequential <code>%s</code> and indexed
-	 * <code>%n$s</code> placeholders.
-	 * <p>
-	 * Do not mix different styles in the same string.
-	 */
+	/** Use one placeholder style per template: {@code {}}, {@code {0}}, {@code %s} or {@code %1$s}. */
 	public static String format(String str, Object... args) {
 		if (str == null || args == null || args.length == 0) {
 			return str;
@@ -85,8 +77,7 @@ public final class StringUtils {
 			try {
 				return String.format(str, args);
 			} catch (IllegalFormatException ignored) {
-				// A literal '%' in the text, or a placeholder/argument mismatch, must not break the caller:
-				// fall back to the unformatted string like every unsupported style above does.
+				// A malformed translation should still display its original text.
 				return str;
 			}
 		}
