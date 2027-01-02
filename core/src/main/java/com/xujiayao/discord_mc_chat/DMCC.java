@@ -188,10 +188,7 @@ public final class DMCC {
 				}
 
 				if (clientInstance != null) {
-					if (forReload) {
-						ClientDMCC.preserveLogTailerOnNextShutdown();
-					}
-					clientInstance.shutdown();
+					clientInstance.shutdown(forReload);
 					clientInstance = null;
 				}
 				ChatSession.clear();

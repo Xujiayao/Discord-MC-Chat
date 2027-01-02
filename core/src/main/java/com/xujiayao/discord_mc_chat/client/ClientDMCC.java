@@ -7,16 +7,15 @@ import com.xujiayao.discord_mc_chat.utils.ExecutorServiceUtils;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
+ * Owns one game server's connection and outbound queue generation.
+ *
  * @author Xujiayao
  */
 public final class ClientDMCC {
-	private static final AtomicBoolean PRESERVE_LOG_TAILER_ON_NEXT_SHUTDOWN = new AtomicBoolean(false);
-
 	private final String host;
 	private final int port;
 	private final String serverName;
@@ -44,15 +43,8 @@ public final class ClientDMCC {
 		this.serverName = serverName;
 		this.sharedSecret = sharedSecret;
 
-		// Packets buffered for a different DMCC server must not be replayed into this one.
+		ConsoleLogTailer.selectDestination(identityKey);
 		generation = PendingPacketQueue.onClientIdentity(identityKey);
-	}
-
-	/**
-	 * Requests keeping the log tailer alive for the next client shutdown.
-	 */
-	public static void preserveLogTailerOnNextShutdown() {
-		PRESERVE_LOG_TAILER_ON_NEXT_SHUTDOWN.set(true);
 	}
 
 	/**
@@ -76,15 +68,16 @@ public final class ClientDMCC {
 		}
 	}
 
-	public void shutdown() {
-		boolean preserveLogTailerState = PRESERVE_LOG_TAILER_ON_NEXT_SHUTDOWN.getAndSet(false);
-		if (!preserveLogTailerState) {
-			ConsoleLogTailer.stop();
-			// A reload comes back and replays the buffer, a real shutdown never can.
-			PendingPacketQueue.discard(generation);
-		}
-		if (nettyClient != null) {
-			nettyClient.stop();
+	public void shutdown(boolean forReload) {
+		try {
+			if (nettyClient != null) nettyClient.stop();
+		} finally {
+			if (forReload) {
+				ConsoleLogTailer.pause();
+			} else {
+				ConsoleLogTailer.stop();
+				PendingPacketQueue.discard(generation);
+			}
 		}
 	}
 
