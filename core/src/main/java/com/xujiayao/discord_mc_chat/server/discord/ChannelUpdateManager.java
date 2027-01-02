@@ -263,6 +263,8 @@ public final class ChannelUpdateManager {
 			return null;
 		}
 
+		if (DiscordManager.CHAT_CHANNEL.equals(identifier)) return DiscordManager.chatTopicChannel(jda);
+
 		List<TextChannel> channels = jda.getTextChannelsByName(identifier, true);
 		if (!channels.isEmpty()) {
 			return channels.getFirst();
@@ -369,4 +371,3 @@ public final class ChannelUpdateManager {
 	) {
 	}
 }
-

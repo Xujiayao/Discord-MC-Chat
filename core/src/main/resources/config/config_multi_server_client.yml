@@ -1,46 +1,26 @@
-# ==================================================
-# Discord-MC-Chat (DMCC)
-# By Xujiayao
-#
-# Config file for DMCC configuration version & mode:
-# Do NOT change these values manually!
-version: 1
-mode: multi_server_client
-#
-# Discord-MC-Chat Docs:
+# Discord-MC-Chat (DMCC) by Xujiayao
 # https://dmcc.xujiayao.com/
-# ==================================================
 
+version: 2  # Do not edit
+mode: multi_server_client  # Do not edit
+
+# Match this server's name and Minecraft version in the standalone server list.
 multi_server:
   server_name: "your_server_name_here"
   connection:
-    host: "127.0.0.1"
+    host: "127.0.0.1"  # Address of the standalone DMCC server
     port: 5000
-    shared_secret: "your_shared_secret_here"
+    shared_secret: "your_shared_secret_here"  # Copy from its config.yml
 
-# Configure the minimum OP level required to run each command.
-# Special value:
-#   Level -1
-#     Allow anyone to execute (including unlinked Discord users)
-# Official Minecraft permission levels corresponding to OP levels:
-#   Level 0 (normal)
-#     Player has no special permissions.
-#   Level 1 (moderator)
-#     Player can bypass spawn protection.
-#   Level 2 (gamemaster)
-#     Player or executor can use more commands and player can use command blocks.
-#   Level 3 (admin)
-#     Player or executor can use commands related to multiplayer management.
-#   Level 4 (owner)
-#     Player or executor can use all the commands, including commands related to server management.
-command_permission_levels:
-  help: -1
-  info: -1
-  # This mode runs no Discord bot; /link is only used in-game, where every player has OP 0.
-  link: -1
-  log: 4
-  reload: 4
-  stats: -1
-  unlink: 0
-  update: -1
-  whitelist: 0
+permissions:
+  # Minimum command levels: -1 = everyone, 0–4 = Minecraft permission levels.
+  command_levels:
+    help: -1
+    info: -1
+    link: -1
+    log: 4
+    reload: 4
+    stats: -1
+    unlink: 0
+    update: -1
+    whitelist: 0  # Set to 4 to restrict adding players to admins

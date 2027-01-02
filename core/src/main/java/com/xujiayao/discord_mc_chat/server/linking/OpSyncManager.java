@@ -70,7 +70,7 @@ public final class OpSyncManager {
 	}
 
 	private static void doSyncAll() {
-		if (!ConfigManager.getBoolean("account_linking.op_sync.sync_op_level_to_minecraft")) {
+		if (!ConfigManager.getBoolean("permissions.sync_op_level_to_minecraft")) {
 			return;
 		}
 

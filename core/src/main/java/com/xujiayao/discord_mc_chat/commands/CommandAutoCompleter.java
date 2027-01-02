@@ -98,7 +98,7 @@ public final class CommandAutoCompleter {
 
 	private static List<String> suggestLog(String[] parts, int opLevel) {
 		List<String> suggestions = new ArrayList<>();
-		if (opLevel < ConfigManager.getInt("command_permission_levels.log", 4)) {
+		if (opLevel < ConfigManager.getInt("permissions.command_levels.log", 4)) {
 			return suggestions;
 		}
 
@@ -152,7 +152,7 @@ public final class CommandAutoCompleter {
 
 	private static List<String> suggestStats(String[] parts, boolean hasTrailingSpace, int opLevel) {
 		List<String> suggestions = new ArrayList<>();
-		if (opLevel < ConfigManager.getInt("command_permission_levels.stats", 4)) {
+		if (opLevel < ConfigManager.getInt("permissions.command_levels.stats", 4)) {
 			return suggestions;
 		}
 
@@ -264,7 +264,7 @@ public final class CommandAutoCompleter {
 
 	private static List<String> suggestWhitelist(String[] parts, boolean hasTrailingSpace, int opLevel) {
 		List<String> suggestions = new ArrayList<>();
-		if (opLevel < ConfigManager.getInt("command_permission_levels.whitelist", 4)) {
+		if (opLevel < ConfigManager.getInt("permissions.command_levels.whitelist", 4)) {
 			return suggestions;
 		}
 
@@ -292,7 +292,7 @@ public final class CommandAutoCompleter {
 		if (!cmd.isAutoCompletable()) {
 			return;
 		}
-		int requiredOp = ConfigManager.getInt("command_permission_levels." + cmd.name(), 4);
+		int requiredOp = ConfigManager.getInt("permissions.command_levels." + cmd.name(), 4);
 		if (opLevel >= requiredOp) {
 			suggestions.add(cmd.usage());
 		}

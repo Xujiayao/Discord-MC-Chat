@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit;
  * <p>
  * This DMCC command delegates to the Minecraft native {@code /whitelist add <player>} command
  * using a virtual elevated sender (OP 4). Because the DMCC-level permission check
- * (configured in {@code command_permission_levels.whitelist}) has already been performed
+ * (configured in {@code permissions.command_levels.whitelist}) has already been performed
  * by CommandManager before this method is called, it is safe to elevate the native execution.
  * <p>
  * This design solves the "Whitelist Catch-22" problem: players who can't join the server

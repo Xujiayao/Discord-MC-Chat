@@ -60,7 +60,7 @@ public final class HelpCommand implements Command {
 		List<Command> visibleCommands = CommandManager.getCommands().stream()
 				.filter(cmd -> cmd.isVisibleInHelp(sender))
 				.filter(cmd -> !isFromMinecraft || cmd.isVisibleFromMinecraft())
-				.filter(cmd -> sender.getOpLevel() >= ConfigManager.getInt("command_permission_levels." + cmd.name(), 4))
+				.filter(cmd -> sender.getOpLevel() >= ConfigManager.getInt("permissions.command_levels." + cmd.name(), 4))
 				.sorted(Comparator.comparing(Command::name))
 				.toList();
 

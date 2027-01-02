@@ -2,6 +2,7 @@ package com.xujiayao.discord_mc_chat.utils;
 
 import com.xujiayao.discord_mc_chat.config.I18nManager;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.util.HashSet;
 import java.util.List;
@@ -12,6 +13,7 @@ import java.util.function.BiConsumer;
 import java.util.regex.Pattern;
 
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
+import static com.xujiayao.discord_mc_chat.Constants.JSON_MAPPER;
 
 /**
  * @author Xujiayao
@@ -52,6 +54,10 @@ public final class YamlUtils {
 			LOGGER.error(I18nManager.getDmccTranslation("utils.yaml.version_mismatch", expectedVersion, actualVersion));
 			LOGGER.error(I18nManager.getDmccTranslation("utils.yaml.upgrade_prompt"));
 			return false;
+		}
+
+		if (templateConfig.path("permissions").has("user_mappings")) {
+			templateConfig = withMappingShapes(templateConfig);
 		}
 
 		// Sorted sets: the reported key lists must not depend on hash order.
@@ -95,6 +101,23 @@ public final class YamlUtils {
 		}
 
 		return true;
+	}
+
+	/** Empty permission lists grant nothing by default. Use the item shapes only during validation. */
+	private static JsonNode withMappingShapes(JsonNode template) {
+		var copy = template.deepCopy();
+		var permissions = (ObjectNode) copy.path("permissions");
+		String mode = template.path("mode").asString();
+		try (var stream = YamlUtils.class.getResourceAsStream("/schema/permission_mappings.json")) {
+			if (stream == null) throw new IllegalStateException("Missing permission mapping schema");
+			JsonNode shapes = JSON_MAPPER.readTree(stream).required(mode);
+			for (String key : List.of("user_mappings", "role_mappings")) {
+				permissions.set(key, shapes.required(key));
+			}
+		} catch (java.io.IOException e) {
+			throw new IllegalStateException("Cannot read permission mapping schema", e);
+		}
+		return copy;
 	}
 
 	private static void findKeyDiffs(JsonNode template, JsonNode config, String path, Set<String> missingKeys, Set<String> extraKeys) {

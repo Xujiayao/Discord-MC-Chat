@@ -40,7 +40,7 @@ public final class MinecraftCommands {
 		var info = sub("info", -1, MinecraftCommandSender::new);
 		var reload = sub("reload", 4, MinecraftCommandSender::new);
 		var stats = literal("stats")
-				.requires(Commands.hasPermission(of("command_permission_levels.stats", -1)))
+				.requires(Commands.hasPermission(of("permissions.command_levels.stats", -1)))
 				.then(argument("type", IdentifierArgument.id())
 						.suggests(SuggestionProviders.serverOnly((_, _, builder) -> SuggestionContext.suggestResource(
 								BuiltInRegistries.STAT_TYPE.keySet(), builder)))
@@ -65,7 +65,7 @@ public final class MinecraftCommands {
 		var unlink = sub("unlink", 0, MinecraftPlayerCommandSender::new);
 		var update = sub("update", -1, MinecraftCommandSender::new);
 		var root = literal("dmcc")
-				.requires(Commands.hasPermission(of("command_permission_levels.help", -1)))
+				.requires(Commands.hasPermission(of("permissions.command_levels.help", -1)))
 				.executes(help.getCommand());
 
 		dispatcher.register(root
@@ -88,13 +88,13 @@ public final class MinecraftCommands {
 	/**
 	 * Registers a DMCC subcommand that forwards to the command with the same name.
 	 * <p>
-	 * The required permission level is read from {@code command_permission_levels.<name>}.
+	 * The required permission level is read from {@code permissions.command_levels.<name>}.
 	 */
 	private static LiteralArgumentBuilder<CommandSourceStack> sub(String name, int defaultLevel,
 	                                                              Function<CommandSourceStack, LocalCommandSender> senderFactory,
 	                                                              String... args) {
 		return literal(name)
-				.requires(Commands.hasPermission(of("command_permission_levels." + name, defaultLevel)))
+				.requires(Commands.hasPermission(of("permissions.command_levels." + name, defaultLevel)))
 				.executes(ctx -> {
 					CommandManager.execute(senderFactory.apply(ctx.getSource()), name, args);
 					return 1;

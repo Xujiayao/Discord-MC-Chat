@@ -1,34 +1,11 @@
-# ==================================================
-# Discord-MC-Chat (DMCC)
-# By Xujiayao
-#
-# Mode file for DMCC configuration version:
-# Do NOT change this value manually!
-version: 1
-#
-# Discord-MC-Chat Docs:
+# Discord-MC-Chat (DMCC) by Xujiayao
 # https://dmcc.xujiayao.com/
-#
-# This file selects how this instance of DMCC operates. It is generated with the
-# recommended "single_server" mode already selected; change the "mode" option at
-# the bottom of this file to one of the available mode options listed below.
-#
-# Run "/dmcc reload" command in Minecraft after changing this file.
-# A corresponding "config.yml" will be generated.
-# After editing "config.yml", run "/dmcc reload" again to apply the changes.
-#
-# Available mode options:
-#
-# - single_server:
-#     This is the standard, all-in-one mode. This DMCC instance will connect
-#     directly to Discord. This is the recommended mode for most users.
-#
-# - multi_server_client:
-#     This is for advanced users running multiple Minecraft servers. In this mode,
-#     this DMCC instance will act as a "client". It will not connect to Discord
-#     directly. Instead, it will connect to a "standalone" DMCC instance that
-#     centralizes all DMCC activities and communicates with Discord.
-# ==================================================
 
-# Set your desired mode here.
+version: 1  # Do not edit
+
+# single_server: Connect directly to Discord.
+# multi_server_client: Connect to a standalone DMCC server.
+#
+# To switch modes, back up and move the old config.yml out of this directory.
+# Run /dmcc reload to generate a new config.yml, then reload again after editing it.
 mode: single_server

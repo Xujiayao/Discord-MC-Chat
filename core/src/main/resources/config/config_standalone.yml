@@ -1,24 +1,17 @@
-# ==================================================
-# Discord-MC-Chat (DMCC)
-# By Xujiayao
-#
-# Config file for DMCC configuration version & mode:
-# Do NOT change these values manually!
-version: 3
-mode: standalone
-#
-# Discord-MC-Chat Docs:
+# Discord-MC-Chat (DMCC) by Xujiayao
 # https://dmcc.xujiayao.com/
-# ==================================================
 
-language: "to_be_auto_replaced"
+version: 4  # Do not edit
+mode: standalone  # Do not edit
+language: "to_be_auto_replaced"  # en_us or zh_cn
 
 multi_server:
   connection:
-    host: "127.0.0.1"  # Limit accessibility, change to "0.0.0.0" if allow external connections
+    host: "127.0.0.1"  # Listen address; use a trusted network for remote servers
     port: 5000
-    shared_secret: "to_be_auto_replaced"
-  servers: # This list acts as a whitelist. Only clients with a server name defined here are allowed to connect.
+    shared_secret: "to_be_auto_replaced"  # Copy this generated value to each client
+  # Only listed servers can connect. Names and Minecraft versions must match exactly.
+  servers:
     - name: "SMP"
       minecraft_version: "26.4.1"
       avatar_url: ""
@@ -31,49 +24,51 @@ multi_server:
 discord:
   bot:
     token: "your_token_here"
-    enable_status: true  # Online when players are online / Idle when no players are online / Do Not Disturb when no DMCC client is online
+    enable_status: true  # Online with players, idle when empty, DND when disconnected
     enable_activity: true
-  # In multi-server mode, webhook is always used to send DMCC client messages.
+  chat_channel: "channel-name-here"  # Shared by both chat directions. Use a quoted ID, a unique name or "" to disable.
   webhook:
-    enable_fake_user_style: true  # Whether to send player chat messages using fake-user-style webhooks
-    # Avatar URL template for fake-user webhooks. Placeholders: {player_name}, {player_uuid} and {player_textures}.
-    # {player_textures} is the skin texture hash (works with server-side skin plugins such as Fabric Tailor/SkinsRestorer
-    # and Floodgate 2.0's Bedrock skin upload); when the server has no texture data it falls back to {player_name}.
+    enable_fake_user_style: true  # Send as the player (true) or the game server (false)
+    # {player_name}, {player_uuid}, {player_textures} (skin hash, falls back to player name)
     avatar_url: "https://mc-heads.net/avatar/{player_name}"
-  # Mention targets allowed for both webhook and bot messages.
-  # Valid values: "everyone" (@everyone/@here), "users" (@user) and "roles" (@role).
-  # Only "users" is enabled by default: allowing "everyone"/"roles" would let every Minecraft player ping the whole Discord server.
-  allow_mentions:
+  allow_mentions:  # users, roles, everyone (includes @here)
     - "users"
+
+# Chat and broadcasts
 
 broadcasts:
   # Forward public chat to Discord and other servers even if some players ignore the sender.
   # Enable only if personal ignores or mutes are the sole reason players are skipped on every server.
   forward_chat_when_sender_is_ignored: false
-  discord_to_minecraft: # true or false
+
+  discord_to_minecraft:
     chat: true
     reaction: true
     edit: true
     delete: true
     command: true
-  minecraft_to_discord: # channel name or channel ID, empty = disable
+
+  # player.chat uses discord.chat_channel. For other events choose "{chat_channel}",
+  # a quoted channel ID, a channel name or "" to disable that event.
+  minecraft_to_discord:
     server:
-      started: "channel-name-here"
-      stopped: "channel-name-here"
+      started: "{chat_channel}"
+      stopped: "{chat_channel}"
     player:
-      join: "channel-name-here"
-      quit: "channel-name-here"
-      chat: "channel-name-here"
-      command: "channel-name-here"
-      die: "channel-name-here"
-      advancement: "channel-name-here"
-      change_game_mode: "channel-name-here"
+      join: "{chat_channel}"
+      quit: "{chat_channel}"
+      chat: true
+      command: ""  # Raw player commands may contain private information
+      die: "{chat_channel}"
+      advancement: "{chat_channel}"
+      change_game_mode: "{chat_channel}"
     source:
-      say: "channel-name-here"
-      tell_raw: "channel-name-here"
-      msg: "channel-name-here"  # msg / tell / w
-      me: "channel-name-here"
-  minecraft_to_minecraft: # For other_dmcc_clients only
+      say: "{chat_channel}"
+      tell_raw: "{chat_channel}"
+      msg: "{chat_channel}"  # msg / tell / w
+      me: "{chat_channel}"
+
+  minecraft_to_minecraft:  # Cross-server broadcasts
     server:
       started: true
       stopped: true
@@ -81,7 +76,7 @@ broadcasts:
       join: true
       quit: true
       chat: true
-      command: true
+      command: false
       die: true
       advancement: true
       change_game_mode: true
@@ -90,8 +85,9 @@ broadcasts:
       tell_raw: true
       msg: true  # msg / tell / w
       me: true
+
+  # Java regular expressions matched against the full command, including the slash.
   excluded_commands:
-    # Can specify targets, only exclude private messages while allowing @a broadcasts
     - "/msg (?!@a)(.*)"
     - "/tell (?!@a)(.*)"
     - "/w (?!@a)(.*)"
@@ -106,12 +102,8 @@ broadcasts:
     - "/reg (.*)"
     - "/account (.*)"
     - "/auth (.*)"
-  # Vanilla does not echo a player's own command input back to that player.
-  # When enabled, DMCC echoes the parsed player.command message back to the "source client" = every player on
-  # this server, including non-ops. The echo is rendered locally and still happens when the event's Discord
-  # channel above is empty.
-  # Neither switch replaces ordinary player chat.
-  echo_player_command_to_source: true
+  # Echo to everyone on the originating server, including non-OPs.
+  echo_player_command_to_source: false
   echo_player_change_game_mode_to_source: true
 
 message_parsing:
@@ -146,24 +138,65 @@ message_parsing:
     hyperlinks: true
     timestamps: true
 
-mspt_monitoring:
-  enable: true
-  interval_seconds: 10
-  threshold: 50
-  channel: "channel-name-here"  # channel name or channel ID
+# Accounts and permissions
+
+account_linking:
+  require_linking:
+    enable: true  # Disable to skip join reminders and restrictions
+    unlinked_player_action: "freeze"  # none: remind only, freeze: restrict gameplay, kick: reject login
+  max_minecraft_accounts_per_discord_user: 1  # 0 = unlimited
+
+  nickname_sync:
+    # Rename linked members and clear unlinked members' nicknames in all Discord servers.
+    enable: false
+    template: "+{effective_name}"  # {player_name} and {effective_name} use the game name; {discord_name} uses the Discord username
+
+  mention_notifications:
+    enable: true  # Master switch for in-game mention alerts
+    notify_on_same_server_mentions: true  # Include @mentions from players on the same server
+    style: "title"  # title, action_bar or chat
+
+  discord_user_avatar_for_webhooks: false
+  use_discord_role_color_for_mc_chats: true  # Applies to names rendered by DMCC
+
+permissions:
+  sync_op_level_to_minecraft: false  # Grant or revoke in-game OP for linked players
+
+  # The highest matching user or role level applies. Linked users have at least level 0.
+  # Use Discord names or quoted IDs. Replace [] with a list, for example:
+  # user_mappings:
+  #   - { user: "owner", op_level: 4, server_overrides: [] }
+  # role_mappings:
+  #   - { role: "Admins", op_level: 3, server_overrides: [{ server: "SMP", op_level: 2 }] }
+  # Keep server_overrides: [] to use the same level on all servers.
+  user_mappings: []
+  role_mappings: []
+
+  # Minimum command levels: -1 = everyone, 0–4 = Minecraft permission levels.
+  command_levels:
+    console: 0  # Minecraft commands run with the sender's resolved level
+    execute: -1
+    help: -1
+    info: -1
+    link: -1  # Allow first-time linking without a mapped Discord role
+    links: 4
+    log: 4
+    reload: 4
+    shutdown: 4
+    unlink: 0
+    update: -1
+
+# Administration
 
 console_forwarding:
   enable: true
-  # When true, messages in the console channel are executed as Minecraft commands with the sender's DMCC OP.
+  # Limit console channels to trusted admins. Set to false for read-only logs.
   execute_messages_from_channel: true
-  # Sensitive information regex filters
   filter_regex:
     - "\\b(?:[0-9]{1,3}\\.){3}[0-9]{1,3}\\b"  # IPv4 address
     - "(?<![0-9A-Za-z_])(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}:){1,7}:(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6})?|::(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,7}))(?::[0-9]{1,5})?(?![0-9A-Za-z_])"  # IPv6 address
-  # Standalone-only: mirrors this DMCC process's own console log to the channel and accepts DMCC terminal
-  # commands; log lines and replies use the "DMCC" webhook identity. Set to "" to disable; keep it admin-only.
-  channel_for_standalone: "console-dmcc"
-  # One entry per DMCC client server: which Discord channel (name or ID) receives its console logs.
+  channel_for_standalone: "console-dmcc"  # DMCC terminal commands; "" to disable this channel
+  # Game server channels accept Minecraft commands. Use channel names or quoted IDs.
   channels:
     - server: "SMP"
       channel: "console-smp"
@@ -171,14 +204,11 @@ console_forwarding:
       channel: "console-cmp"
 
 channel_updating:
-  # Discord allows only a few channel topic/voice-channel name edits per 10 minutes. Values below 10 are very
-  # likely to be rate-limited (HTTP 429); a pending rate limit can also delay graceful shutdown while the final
-  # channel update waits for it.
-  interval_minutes: 10
+  interval_minutes: 10  # Shorter intervals can hit Discord rate limits
   channel_topic_updating:
     enable: true
     channels:
-      - "channel-name-here"
+      - "{chat_channel}"
       - "console-dmcc"
       - "console-smp"
       - "console-cmp"
@@ -187,98 +217,15 @@ channel_updating:
     server_status_channel_id: "111111"
     player_count_channel_id: "222222"
 
-# Force enabled
-account_linking:
-  # Permission mapping and sync: map Discord identity to Minecraft OP levels.
-  # This OP level is used to decide whether a user can execute specific DMCC commands
-  # (including delegated authorization for execute).
-  op_sync:
-    # When enabled, DMCC also grants/revokes actual in-game OP permissions for linked players.
-    sync_op_level_to_minecraft: false
-    # User-specific mappings (highest priority). "user" accepts a Discord username or user ID.
-    user_mappings:
-      - user: "owner-username-here"
-        op_level: 4
-        server_overrides: # Remove this key if this sub-server does not need to override the OP level above. The list can be empty.
-          - server: "SMP"
-            op_level: 4
-          - server: "CMP"
-            op_level: 4
-    # Role-based mappings. If a user has multiple roles, the highest mapped OP level is used.
-    role_mappings:
-      # Example 1: users with the "Admins" role are treated as OP level 3.
-      - role: "Admins"
-        op_level: 3
-        server_overrides: # Remove this key if this sub-server does not need to override the OP level above. The list can be empty.
-          - server: "SMP"
-            op_level: 3
-          - server: "CMP"
-            op_level: 3
-      # Example 2: map a basic verified role to OP level 0 so users can run DMCC commands
-      # that do not require elevated privileges (such as delegated whitelist execution).
-      - role: "Players"
-        op_level: 0
-        server_overrides: # Remove this key if this sub-server does not need to override the OP level above. The list can be empty.
-          - server: "SMP"
-            op_level: 0
-          - server: "CMP"
-            op_level: 2
-  mention_notifications:
-    enable: true  # Master switch for in-game mention alerts
-    notify_on_same_server_mentions: true  # Include @mentions from players on the same server
-    style: "title"  # action_bar, title, or chat
-  discord_user_avatar_for_webhooks: false
-  use_discord_role_color_for_mc_chats: true  # Hub-rendered names only, never the local chat template
-  require_linking:
-    # Whether to remind unlinked players in Minecraft when they join (false = silence)
-    enable: true
-    # What to do with an unlinked player who joins: "none", "freeze" or "kick", only applicable when require_linking is enabled
-    unlinked_player_action: "freeze"
-  # Maximum Minecraft accounts a single Discord account may link (0 = unlimited)
-  max_minecraft_accounts_per_discord_user: 1
-  nickname_sync:
-    enable: false
-    # Discord nickname template applied to linked members
-    # Placeholders: {player_name} {effective_name} {discord_name}
-    template: "+{effective_name}"
-
-# Configure the minimum OP level required to run each command.
-# Special value:
-#   Level -1
-#     Allow anyone to execute (including unlinked Discord users)
-# Official Minecraft permission levels corresponding to OP levels:
-#   Level 0 (normal)
-#     Player has no special permissions.
-#   Level 1 (moderator)
-#     Player can bypass spawn protection.
-#   Level 2 (gamemaster)
-#     Player or executor can use more commands and player can use command blocks.
-#   Level 3 (admin)
-#     Player or executor can use commands related to multiplayer management.
-#   Level 4 (owner)
-#     Player or executor can use all the commands, including commands related to server management.
-command_permission_levels:
-  # This is only the permission to invoke /console itself. The Minecraft command always runs with the sender's
-  # resolved DMCC OP level as its command-source permission level, so OP 0 users can only run MC permission 0 commands.
-  # Raise this to 4 if only admins should see and use /console at all.
-  console: 0
-  execute: -1
-  help: -1
-  info: -1
-  # -1 lets unlinked Discord users run /link <code> to complete their first binding.
-  # 0 assumed users already had OP 0+: a linked account, the "Players" role from the role_mappings
-  # example, or an admin role; a brand-new user has OP -1 and could not start linking.
-  link: -1
-  links: 4
-  log: 4
-  reload: 4
-  shutdown: 4  # This is for standalone DMCC only, which will exit JVM
-  unlink: 0
-  update: -1
+mspt_monitoring:
+  enable: true
+  interval_seconds: 10
+  threshold: 50
+  channel: "{chat_channel}"
 
 check_for_updates:
   enable: true
-  channel: "channel-name-here"
+  channel: "{chat_channel}"  # An empty value also falls back to discord.chat_channel
 
 shutdown:
   graceful_shutdown: true

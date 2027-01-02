@@ -137,7 +137,7 @@ public final class CommandManager {
 		}
 
 		// Edge authorization: compare sender's OP level against local config requirement
-		int requiredOp = ConfigManager.getInt("command_permission_levels." + name, 4);
+		int requiredOp = ConfigManager.getInt("permissions.command_levels." + name, 4);
 		if (sender.getOpLevel() < requiredOp) {
 			sender.reply(I18nManager.getDmccTranslation("commands.insufficient_permission"));
 			return;

@@ -179,7 +179,7 @@ final class DiscordEventHandler extends ListenerAdapter {
 		String currentValue = event.getFocusedOption().getValue();
 
 		int opLevel = OpLevelResolver.resolve(event.getMember(), event.getUser());
-		if (opLevel < ConfigManager.getInt("command_permission_levels." + commandName, 4)) {
+		if (opLevel < ConfigManager.getInt("permissions.command_levels." + commandName, 4)) {
 			event.replyChoices(List.of()).queue();
 			return;
 		}

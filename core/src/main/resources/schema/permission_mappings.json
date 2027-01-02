@@ -1,0 +1,10 @@
+{
+  "single_server": {
+    "user_mappings": [{ "user": "", "op_level": 0 }],
+    "role_mappings": [{ "role": "", "op_level": 0 }]
+  },
+  "standalone": {
+    "user_mappings": [{ "user": "", "op_level": 0, "server_overrides": [{ "server": "", "op_level": 0 }] }],
+    "role_mappings": [{ "role": "", "op_level": 0, "server_overrides": [{ "server": "", "op_level": 0 }] }]
+  }
+}

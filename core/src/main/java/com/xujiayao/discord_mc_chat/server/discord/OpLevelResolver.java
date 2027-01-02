@@ -31,7 +31,7 @@ public final class OpLevelResolver {
 	/**
 	 * Resolves the OP level for a Discord user targeting a specific DMCC client server.
 	 * <p>
-	 * In standalone mode, reads the per-server OP from the {@code servers} array in mappings.
+	 * In standalone mode, reads the per-server OP from the {@code server_overrides} array in mappings.
 	 * Falls back to the top-level {@code op_level} if no server-specific entry exists.
 	 *
 	 * @param member     The Discord Member object (null if in DMs).
@@ -46,8 +46,8 @@ public final class OpLevelResolver {
 	private static int resolveInternal(Member member, User user, String serverName) {
 		int maxOp = -1;
 
-		// Check exact user mappings first (highest priority)
-		JsonNode userMappings = ConfigManager.getConfigNode("account_linking.op_sync.user_mappings");
+		// User and role mappings contribute to the same maximum.
+		JsonNode userMappings = ConfigManager.getConfigNode("permissions.user_mappings");
 		if (userMappings.isArray()) {
 			for (JsonNode node : userMappings) {
 				if (user.getId().equals(node.path("user").asString()) || user.getName().equals(node.path("user").asString())) {
@@ -58,7 +58,7 @@ public final class OpLevelResolver {
 
 		// Check role mappings if member exists (in a guild)
 		if (member != null) {
-			JsonNode roleMappings = ConfigManager.getConfigNode("account_linking.op_sync.role_mappings");
+			JsonNode roleMappings = ConfigManager.getConfigNode("permissions.role_mappings");
 			if (roleMappings.isArray()) {
 				for (Role role : member.getRoles()) {
 					for (JsonNode node : roleMappings) {

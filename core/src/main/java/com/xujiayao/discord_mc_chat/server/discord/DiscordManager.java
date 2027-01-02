@@ -230,7 +230,7 @@ public final class DiscordManager {
 				// link list really means "unlinked".
 				NicknameSyncManager.start();
 				NicknameSyncManager.sweepAll();
-				playerChat = resolvePlayerChat(jda, ConfigManager.getString("broadcasts.minecraft_to_discord.player.chat", ""));
+				playerChat = resolvePlayerChat(jda, ConfigManager.getString("discord.chat_channel", ""));
 				return true;
 			} catch (Exception e) {
 				LOGGER.error(I18nManager.getDmccTranslation("discord.manager.commands_failed"), e);
@@ -411,7 +411,9 @@ public final class DiscordManager {
 		return collectFromGuilds(Guild::getEmojis, RichCustomEmoji::getId);
 	}
 
-	/** A read-only channel may still supply incoming events; only a writable channel is a destination. */
+	static final String CHAT_CHANNEL = "{chat_channel}";
+
+	/** A read-only channel can still supply incoming events. */
 	record PlayerChatBinding(String id, boolean writable) {
 		static final PlayerChatBinding DISABLED = new PlayerChatBinding("", false);
 
@@ -425,7 +427,7 @@ public final class DiscordManager {
 	}
 
 	public static String playerChatChannelId() {
-		return playerChat.destination();
+		return ConfigManager.getBoolean("broadcasts.minecraft_to_discord.player.chat", false) ? playerChat.destination() : "";
 	}
 
 	static boolean isPlayerChatSource(JDA source, String channelId) {
@@ -464,11 +466,29 @@ public final class DiscordManager {
 	}
 
 	static TextChannel playerChatChannel() {
-		String id = playerChatChannelId();
+		return writableChannel(playerChatChannelId());
+	}
+
+	private static TextChannel writableChannel(String id) {
 		JDA api = jda;
 		if (id.isEmpty() || api == null || api.getStatus() != JDA.Status.CONNECTED) return null;
 		TextChannel channel = api.getTextChannelById(id);
 		return channel != null && channel.canTalk() ? channel : null;
+	}
+
+	static TextChannel chatTopicChannel(JDA api) {
+		String id = playerChat.id();
+		return api == jda && !id.isEmpty() ? api.getTextChannelById(id) : null;
+	}
+
+	/** Other events can reuse the pinned channel even when player chat is inbound only. */
+	private static TextChannel eventChannel(String target) {
+		if (target.isBlank()) return null;
+		return CHAT_CHANNEL.equals(target.trim()) ? writableChannel(playerChat.destination()) : getTextChannel(target);
+	}
+
+	private static TextChannel broadcastChannel(String channelNode) {
+		return eventChannel(ConfigManager.getString("broadcasts.minecraft_to_discord." + channelNode, ""));
 	}
 
 	public static void sendPublicPlayerChat(String clientName, String channelId, Map<String, String> placeholders) {
@@ -481,11 +501,7 @@ public final class DiscordManager {
 	 * {@code broadcasts.minecraft_to_discord} and {@code placeholders} feed the selected message template.
 	 */
 	public static void sendMinecraftUserMessage(String clientName, String channelNode, Map<String, String> placeholders) {
-		String channelIdentifier = ConfigManager.getString("broadcasts.minecraft_to_discord." + channelNode);
-		if (channelIdentifier == null || channelIdentifier.isBlank()) {
-			return;
-		}
-		TextChannel channel = getTextChannel(channelIdentifier);
+		TextChannel channel = broadcastChannel(channelNode);
 		if (channel == null) {
 			return;
 		}
@@ -573,11 +589,7 @@ public final class DiscordManager {
 	 * {@code broadcasts.minecraft_to_discord}.
 	 */
 	public static void sendMinecraftSystemMessage(String clientName, String channelNode, String message) {
-		String channelIdentifier = ConfigManager.getString("broadcasts.minecraft_to_discord." + channelNode);
-		if (channelIdentifier == null || channelIdentifier.isBlank()) {
-			return;
-		}
-		TextChannel channel = getTextChannel(channelIdentifier);
+		TextChannel channel = broadcastChannel(channelNode);
 		if (channel == null) {
 			return;
 		}
@@ -1012,16 +1024,11 @@ public final class DiscordManager {
 		}
 	}
 
-	public static void sendBotMessage(String channelIdentifier, String fallbackChannelIdentifier, String content) {
-		TextChannel channel = getTextChannel(channelIdentifier);
-		if (channel == null) {
-			channel = getTextChannel(fallbackChannelIdentifier);
-		}
-		if (channel != null) {
-			channel.sendMessage(content)
-					.setAllowedMentions(getAllowedMentions())
-					.queue();
-		}
+	public static void sendUpdateMessage(String content) {
+		String primary = ConfigManager.getString("check_for_updates.channel", "").trim();
+		TextChannel channel = eventChannel(primary);
+		if (channel == null && !CHAT_CHANNEL.equals(primary)) channel = eventChannel(CHAT_CHANNEL);
+		sendBotMessage(channel, content);
 	}
 
 	private static void sendBotMessageSync(String channelIdentifier, String content) {
@@ -1179,12 +1186,7 @@ public final class DiscordManager {
 	}
 
 	public static void clientBroadcast(String clientName, String channelNode, String lang, Map<String, String> placeholders) {
-		String channelIdentifier = ConfigManager.getString("broadcasts.minecraft_to_discord." + channelNode);
-		if (channelIdentifier == null || channelIdentifier.isBlank()) {
-			// User chooses not to broadcast this event
-			return;
-		}
-		TextChannel channel = getTextChannel(channelIdentifier);
+		TextChannel channel = broadcastChannel(channelNode);
 		if (channel == null) return;
 
 		try {
@@ -1199,7 +1201,7 @@ public final class DiscordManager {
 					LOGGER.info(StringUtils.format("[{}] {}"), clientName, sanitizeLineForLogging(line));
 				}
 			} else {
-				sendBotMessage(channelIdentifier, message);
+				sendBotMessage(channel, message);
 			}
 		} catch (InsufficientPermissionException e) {
 			String reason = I18nManager.getDmccTranslation("discord.manager.insufficient_permission", channel.getName(), e.getPermission().getName());
@@ -1218,12 +1220,7 @@ public final class DiscordManager {
 	 * @param message    The already-formatted message content
 	 */
 	public static void sendMsptMonitoringMessage(String clientName, String message) {
-		String channelIdentifier = ConfigManager.getString("mspt_monitoring.channel");
-		if (channelIdentifier == null || channelIdentifier.isBlank()) {
-			return;
-		}
-
-		TextChannel channel = getTextChannel(channelIdentifier);
+		TextChannel channel = eventChannel(ConfigManager.getString("mspt_monitoring.channel", ""));
 		if (channel == null) {
 			return;
 		}
@@ -1238,7 +1235,7 @@ public final class DiscordManager {
 					LOGGER.info(StringUtils.format("[{}] {}"), clientName, sanitizeLineForLogging(line));
 				}
 			} else {
-				sendBotMessage(channelIdentifier, message);
+				sendBotMessage(channel, message);
 				for (String line : logReadyMessage.split("\n")) {
 					LOGGER.info(sanitizeLineForLogging(line));
 				}

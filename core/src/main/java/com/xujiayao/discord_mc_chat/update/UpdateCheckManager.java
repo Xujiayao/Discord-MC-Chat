@@ -288,19 +288,8 @@ public final class UpdateCheckManager {
 			LOGGER.warn(line);
 		}
 
-		notifyDiscord(result.fullMessage());
+		DiscordManager.sendUpdateMessage(result.fullMessage());
 		notifyMinecraft(ModeManager.getMode(), result.fullMessage());
-	}
-
-	private static void notifyDiscord(String message) {
-		String primaryChannel = ConfigManager.getString("check_for_updates.channel", "");
-		String fallbackChannel = ConfigManager.getString("broadcasts.minecraft_to_discord.player.chat", "");
-
-		if (primaryChannel != null && !primaryChannel.isBlank()) {
-			DiscordManager.sendBotMessage(primaryChannel, fallbackChannel, message);
-		} else if (fallbackChannel != null && !fallbackChannel.isBlank()) {
-			DiscordManager.sendBotMessage(fallbackChannel, message);
-		}
 	}
 
 	private static void notifyMinecraft(String mode, String message) {
