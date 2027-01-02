@@ -11,6 +11,8 @@ allprojects {
     }
 }
 
+assemble.dependsOn(":core:copyMergedJar")
+
 subprojects {
     apply plugin: "java-library"
 

@@ -50,6 +50,6 @@ This project includes the following third-party libraries. Each is distributed u
 
 ---
 
-All third-party dependencies have been relocated to the "dmcc_dep" package and may themselves contain additional transitive dependencies, which are distributed under their own respective licenses. For details, please refer to the relevant library's homepage or distribution package.
-
-For the full license text of each library, please refer to their respective homepages.
+The bundled libraries and their transitive dependencies retain their respective licenses.
+The merged JAR includes license and notice files from dependency META-INF directories under
+META-INF/licenses/<dependency-jar>/. See the upstream projects for additional license information.

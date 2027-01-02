@@ -1,3 +1,6 @@
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
 apply plugin: "com.gradleup.shadow"
 
 base {
@@ -63,10 +66,13 @@ jar {
     }
 }
 
+def bundledLibraries = configurations.shadow
+def notices = ["META-INF/LICENSE*", "META-INF/*-LICENSE", "META-INF/*-LICENSE.*", "META-INF/*NOTICE*"]
+
 shadowJar {
     archiveBaseName.set("Discord-MC-Chat")
     archiveClassifier.set(null)
-    configurations = [project.configurations.shadow]
+    configurations = [bundledLibraries]
     duplicatesStrategy = DuplicatesStrategy.INCLUDE
     mergeServiceFiles()
     minimize()
@@ -78,13 +84,7 @@ shadowJar {
     exclude "META-INF/versions/11/"
     exclude "META-INF/versions/17/"
     exclude "META-INF/rewrite/"
-    exclude {
-        def path = it.path
-        path.startsWith("META-INF/") &&
-                path.contains("LICENSE") &&
-                path != "META-INF/THIRD-PARTY-LICENSES.txt"
-    }
-    exclude "META-INF/*NOTICE*"
+    exclude notices
     exclude "META-INF/*kotlin_module*"
     exclude "META-INF/io.netty.versions.properties"
 
@@ -111,52 +111,48 @@ shadowJar {
     from "../LICENSE"
 }
 
-//========== Merge JARs ==========
-
-// The shared Minecraft code is compiled once in :minecraft:common, so the platform modules hold
-// nothing but an entry point and the loader metadata. Nested projects are not part of
-// rootProject.subprojects, hence the explicit list.
-def mergedProjects = [":minecraft:common", ":minecraft:fabric", ":minecraft:neoforge"]
-// Resolved here because Project and Task APIs of other projects must not be called from a task action.
-def mergedJars = mergedProjects.collect { project(it).tasks.named("jar").flatMap { it.archiveFile } }
-
-tasks.register("mergeJars", Zip) {
-    dependsOn shadowJar
-    mergedProjects.each { dependsOn "${it}:jar" }
-
-    // Assemble the final jar in its own directory instead of updating the shadow jar in place.
-    // A Zip task is the Gradle-native replacement for the deprecated Ant zip builder, and it
-    // gives the merge proper task inputs and outputs.
-    archiveFileName = shadowJar.archiveFileName.get()
+def gameJars = ["common", "fabric", "neoforge"].collect { module ->
+    project(":minecraft:$module").tasks.named("jar").flatMap { it.archiveFile }
+}
+def shaded = tasks.named("shadowJar")
+def merged = tasks.register("mergeJars", Zip) {
+    archiveFileName = shaded.flatMap { it.archiveFileName }
     destinationDirectory = layout.buildDirectory.dir("merged")
-    // Module jars only contribute their own files; the shadow jar's manifest is kept as-is.
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 
-    // Include the shadow jar's manifest before the module jars and the rest of the shadow jar.
-    // JarInputStream accepts it as the first or second entry, and java -jar reads it from the
-    // archive directory either way.
-    from(zipTree(shadowJar.archiveFile)) {
+    // Keep the standalone manifest first, then prefer game module entries over shaded duplicates.
+    def shadedTree = zipTree(shaded.flatMap { it.archiveFile })
+    from(shadedTree) {
         include "META-INF/MANIFEST.MF"
     }
-    // Module entries are added before the rest of the shadow jar, so they still replace any
-    // same-named shadow entry, matching the previous ant.zip(update: true) behavior.
-    mergedJars.each { merged ->
-        from(zipTree(merged)) {
+    gameJars.each { gameJar ->
+        from(zipTree(gameJar)) {
             exclude "META-INF/MANIFEST.MF"
         }
     }
-    from(zipTree(shadowJar.archiveFile)) {
+    from(shadedTree) {
         exclude "META-INF/MANIFEST.MF"
     }
-}
 
-build {
-    dependsOn tasks.named("mergeJars")
-
-    doLast {
-        copy {
-            from layout.buildDirectory.dir("merged")
-            into "../build"
+    // Preserve each library's notices at a distinct path, outside Shadow's relocation filters.
+    bundledLibraries.each { library ->
+        from(zipTree(library)) {
+            include notices
+            includeEmptyDirs = false
+            eachFile { path = "META-INF/licenses/${library.name}/$name" }
+            duplicatesStrategy = DuplicatesStrategy.FAIL
         }
     }
 }
+
+def copyMergedJar = tasks.register("copyMergedJar") {
+    def source = merged.flatMap { it.archiveFile }
+    def target = rootProject.layout.buildDirectory.file(merged.flatMap { it.archiveFileName })
+    inputs.file(source)
+    outputs.file(target)
+    doLast {
+        Files.copy(source.get().asFile.toPath(), target.get().asFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+    }
+}
+
+assemble.dependsOn(copyMergedJar)
