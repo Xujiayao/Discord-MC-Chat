@@ -31,13 +31,7 @@ public final class ModeManager {
 	private ModeManager() {
 	}
 
-	/**
-	 * Loads and validates the mode from mode.yml. If the file does not exist,
-	 * it is generated from the template with the default mode preselected,
-	 * and that mode is used.
-	 *
-	 * @return true if the mode was loaded and validated successfully, false otherwise.
-	 */
+	/** Standalone bypasses mode selection. Game servers default to single_server on first run. */
 	public static boolean load() {
 		if (!IS_MINECRAFT_ENV) {
 			mode = "standalone";
@@ -48,7 +42,6 @@ public final class ModeManager {
 		try {
 			Files.createDirectories(MODE_FILE_PATH.getParent());
 
-			// If mode.yml does not exist, generate it from the template with the default mode preselected
 			if (!Files.exists(MODE_FILE_PATH) || Files.size(MODE_FILE_PATH) == 0) {
 				LOGGER.warn(I18nManager.getDmccTranslation("utils.config.mode.not_found"));
 				LOGGER.warn(I18nManager.getDmccTranslation("utils.config.mode.creating", MODE_FILE_PATH));
@@ -66,13 +59,11 @@ public final class ModeManager {
 				userModeConfig = YAML_MAPPER.readTree(reader);
 			}
 
-			// Load the template for validation
 			JsonNode templateModeConfig;
 			try (InputStream templateStream = ModeManager.class.getResourceAsStream(MODE_TEMPLATE_PATH)) {
 				templateModeConfig = YAML_MAPPER.readTree(templateStream);
 			}
 
-			// Validate the mode file
 			if (!YamlUtils.validate(userModeConfig, templateModeConfig, false)) {
 				LOGGER.error(I18nManager.getDmccTranslation("utils.config.mode.validation_failed"));
 				return false;
@@ -95,11 +86,7 @@ public final class ModeManager {
 		}
 	}
 
-	/**
-	 * Gets the currently active operating mode.
-	 *
-	 * @return The current mode as a string, or an empty string if not loaded yet.
-	 */
+	/** Returns an empty string until a mode has been selected. */
 	public static String getMode() {
 		return mode;
 	}

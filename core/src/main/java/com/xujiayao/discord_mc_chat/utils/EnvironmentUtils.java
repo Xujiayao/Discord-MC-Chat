@@ -9,20 +9,9 @@ import java.nio.charset.StandardCharsets;
  */
 public final class EnvironmentUtils {
 
-	/**
-	 * Cached result of the Minecraft classpath probe. Capacity: 1 entry; invalidation: none, because the
-	 * classloader answering {@link Class#forName(String)} for this class cannot change while the JVM runs, so
-	 * the first answer is authoritative. This also keeps the per-log-line {@code isMinecraftEnvironment()}
-	 * calls free of reflection.
-	 */
+	// Cache the classpath probe and version lookup, including failures.
 	private static volatile Boolean minecraftEnvironment;
 
-	/**
-	 * Cached result of the reflective Minecraft version lookup. Capacity: 1 entry; invalidation: none, because
-	 * the runtime classpath cannot change while the JVM runs. A failed lookup is cached as well (in
-	 * {@link #minecraftVersionFailure}), so a broken environment is not re-resolved through reflection on
-	 * every call.
-	 */
 	private static volatile String minecraftVersion;
 	private static volatile Throwable minecraftVersionFailure;
 
@@ -52,7 +41,6 @@ public final class EnvironmentUtils {
 	public static String getMinecraftVersion() {
 		Throwable failure = minecraftVersionFailure;
 		if (failure != null) {
-			// The lookup already failed once; rethrow it instead of repeating the reflection.
 			throw new RuntimeException("Failed to get Minecraft version", failure);
 		}
 
@@ -62,7 +50,6 @@ public final class EnvironmentUtils {
 		}
 
 		try {
-			// SharedConstants.getCurrentVersion().name()
 			Class<?> sharedConstantsClass = Class.forName("net.minecraft.SharedConstants");
 			Object worldVersionObject = sharedConstantsClass.getMethod("getCurrentVersion").invoke(null);
 			String version = (String) worldVersionObject.getClass().getMethod("name").invoke(worldVersionObject);

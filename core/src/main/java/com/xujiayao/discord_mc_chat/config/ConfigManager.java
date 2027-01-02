@@ -26,24 +26,12 @@ public final class ConfigManager {
 
 	private static final Path CONFIG_FILE_PATH = Paths.get("./config/discord_mc_chat/config.yml");
 
-	/** Upper bound of {@link #PATH_PARTS_CACHE}. */
 	private static final int PATH_PARTS_CACHE_MAX_ENTRIES = 256;
 
-	/**
-	 * Cache of configuration paths to their pre-split segments, so that the hot read path (about eleven
-	 * boolean lookups per Discord-to-Minecraft message) does not re-split the same path string every time.
-	 * <p>
-	 * Capacity: {@value #PATH_PARTS_CACHE_MAX_ENTRIES} entries; the cache is dropped once the cap is reached
-	 * and refilled on demand, which keeps the entry set bounded even for dynamically built paths.
-	 * Invalidation: none needed — splitting a path never depends on the configuration content, so a cached
-	 * entry cannot go stale across {@link #load()} calls.
-	 */
+	// Path segments remain valid across reloads; values always come from the current tree.
 	private static final Map<String, String[]> PATH_PARTS_CACHE = new ConcurrentHashMap<>();
 
-	/**
-	 * The loaded configuration tree. Written once by {@link #load()} and read by any thread afterwards,
-	 * hence volatile so that other threads observe the fully parsed tree.
-	 */
+	// Publish a complete tree after each successful load.
 	private static volatile JsonNode config;
 
 	private ConfigManager() {
@@ -67,8 +55,6 @@ public final class ConfigManager {
 
 					String template = new String(inputStream.readAllBytes(), StandardCharsets.UTF_8);
 
-					// Replace the default language with the detected system language, so the generated
-					// config file uses the user's system language if supported.
 					template = template.replace("language: \"to_be_auto_replaced\"", StringUtils.format("language: \"{}\"", I18nManager.getLanguage()));
 
 					if ("standalone".equals(expectedMode)) {
@@ -119,7 +105,7 @@ public final class ConfigManager {
 	public static JsonNode getConfigNode(String path) {
 		JsonNode node = config;
 		if (node == null) {
-			// Config may not be loaded yet; a missing node is safer than a NullPointerException.
+			// The shutdown hook can run before the first successful load.
 			return YAML_MAPPER.missingNode();
 		}
 
@@ -134,9 +120,6 @@ public final class ConfigManager {
 		return node;
 	}
 
-	/**
-	 * @return The path segments, identical to {@code path.split("\\.")}
-	 */
 	private static String[] pathParts(String path) {
 		String[] cached = PATH_PARTS_CACHE.get(path);
 		if (cached != null) {
@@ -151,9 +134,7 @@ public final class ConfigManager {
 		return parts;
 	}
 
-	/**
-	 * @return The converted value, or null if the path is missing or null
-	 */
+	/** Missing and null nodes yield null; typed overloads can supply a fallback. */
 	public static <T> T getValue(String path, Function<JsonNode, T> converter) {
 		JsonNode node = getConfigNode(path);
 
@@ -164,54 +145,33 @@ public final class ConfigManager {
 		return converter.apply(node);
 	}
 
-	/**
-	 * @return The string value at the specified path, or null if the path is missing or null
-	 */
 	public static String getString(String path) {
 		return getValue(path, JsonNode::asString);
 	}
 
-	/**
-	 * @return The string value at the specified path, or defaultValue if the path is missing or null
-	 */
 	public static String getString(String path, String defaultValue) {
 		String value = getValue(path, JsonNode::asString);
 		return value == null ? defaultValue : value;
 	}
 
-	/**
-	 * @return The integer value at the specified path, or null if the path is missing or null
-	 */
 	public static Integer getInt(String path) {
 		return getValue(path, JsonNode::asInt);
 	}
 
-	/**
-	 * @return The integer value at the specified path, or defaultValue if the path is missing or null
-	 */
 	public static int getInt(String path, int defaultValue) {
 		Integer value = getValue(path, JsonNode::asInt);
 		return value == null ? defaultValue : value;
 	}
 
-	/**
-	 * @return The double value at the specified path, or defaultValue if the path is missing or null
-	 */
 	public static Double getDouble(String path, double defaultValue) {
 		Double value = getValue(path, JsonNode::asDouble);
 		return value == null ? defaultValue : value;
 	}
 
-	/**
-	 * @return The boolean value at the specified path, or null if the path is missing or null
-	 */
 	public static Boolean getBoolean(String path) {
 		return getValue(path, JsonNode::asBoolean);
 	}
 
-	/**
-	 * @return The boolean value at the specified path, or defaultValue if the path is missing or null
-	 */
 	public static boolean getBoolean(String path, boolean defaultValue) {
 		Boolean value = getValue(path, JsonNode::asBoolean);
 		return value == null ? defaultValue : value;

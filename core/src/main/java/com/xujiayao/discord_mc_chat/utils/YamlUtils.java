@@ -26,20 +26,12 @@ public final class YamlUtils {
 			"multi_server.connection.shared_secret"
 	);
 
-	/**
-	 * Pre-compiled separator used to split configuration paths; {@code Pattern.split(key)} is the exact
-	 * equivalent of the {@code key.split("\\.")} call it replaces.
-	 */
 	private static final Pattern PATH_SEPARATOR = Pattern.compile("\\.");
 
 	private YamlUtils() {
 	}
 
-	/**
-	 * Validates the loaded config against the template with optional check for modification.
-	 *
-	 * @param errorOnUnmodified If true, an error is logged if the file is identical to the template
-	 */
+	/** Only the main configuration requires the user to edit the generated template. */
 	public static boolean validate(JsonNode userConfig, JsonNode templateConfig, boolean errorOnUnmodified) {
 		if (errorOnUnmodified && userConfig.equals(templateConfig)) {
 			LOGGER.error(I18nManager.getDmccTranslation("utils.yaml.unmodified"));
@@ -90,7 +82,6 @@ public final class YamlUtils {
 			return false;
 		}
 
-		// Hard-coded list of keys the user should modify, to catch keys left unchanged from the template
 		Set<String> unmodifiedKeys = findUnmodifiedKeys(userConfig, templateConfig);
 		if (!unmodifiedKeys.isEmpty()) {
 			LOGGER.error(I18nManager.getDmccTranslation("utils.yaml.unchanged_keys"));
@@ -122,7 +113,6 @@ public final class YamlUtils {
 
 	private static void findKeyDiffs(JsonNode template, JsonNode config, String path, Set<String> missingKeys, Set<String> extraKeys) {
 		if (template.isObject() && config.isObject()) {
-			// Check for missing keys (in template but not in config)
 			forEachObjectField(template, path, (field, currentPath) -> {
 				if (!config.has(field)) {
 					missingKeys.add(currentPath);
@@ -130,14 +120,13 @@ public final class YamlUtils {
 					findKeyDiffs(template.get(field), config.get(field), currentPath, missingKeys, extraKeys);
 				}
 			});
-			// Check for extra keys (in config but not in template)
 			forEachObjectField(config, path, (field, currentPath) -> {
 				if (!template.has(field)) {
 					extraKeys.add(currentPath);
 				}
 			});
 		} else if (template.isArray() && config.isArray() && !template.isEmpty()) {
-			// For arrays, check elements recursively by using the first template element as the reference
+			// The first template element defines the shape of every item.
 			JsonNode templateItem = template.get(0);
 			for (int i = 0; i < config.size(); i++) {
 				findKeyDiffs(templateItem, config.get(i), path + "[" + i + "]", missingKeys, extraKeys);
@@ -149,7 +138,7 @@ public final class YamlUtils {
 		Set<String> issues = new HashSet<>();
 
 		if (template.getNodeType() != config.getNodeType()) {
-			// Special case: the user emptied an array; consider it valid
+			// A list key with no YAML value represents an empty list.
 			if (!(template.isArray() && config.isNull())) {
 				issues.add((path.isEmpty() ? "(root)" : path) + ": Expected type " + template.getNodeType()
 						+ " but found " + config.getNodeType());
@@ -195,7 +184,7 @@ public final class YamlUtils {
 				templateNode = templateNode.path(part);
 			}
 
-			// A missing node just means different modes, or language vs config files, have different keys.
+			// Required fields vary by mode.
 			if (configNode.isMissingNode() || templateNode.isMissingNode()) {
 				continue;
 			}

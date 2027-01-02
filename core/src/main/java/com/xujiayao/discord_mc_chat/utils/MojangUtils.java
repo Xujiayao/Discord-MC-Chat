@@ -21,36 +21,20 @@ public final class MojangUtils {
 
 	private static final String PROFILE_URL = "https://sessionserver.mojang.com/session/minecraft/profile/";
 
-	/**
-	 * Upper bound of a single profile lookup: the client derives from the global client (same connection pool
-	 * and dispatcher) but caps one call at 5 seconds, which bounds how long a caller can block.
-	 */
 	private static final long PROFILE_CALL_TIMEOUT_SECONDS = 5;
 	private static final OkHttpClient PROFILE_CLIENT = OK_HTTP_CLIENT.newBuilder()
 			.callTimeout(PROFILE_CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
 			.build();
 
-	/**
-	 * Positive cache of UUID string to resolved player name. Capacity: 4096 entries; once the cap is reached
-	 * the cache is cleared and refilled on demand, so a long-running process cannot grow it without bound.
-	 * Invalidation: none — a resolved name never changes.
-	 */
+	// Successful lookups, including offline fallbacks, persist until the size limit clears the cache.
 	private static final Map<String, String> NAME_CACHE = new ConcurrentHashMap<>();
 
-	/**
-	 * Negative cache of UUID string to the epoch millisecond until which resolution is not retried.
-	 * TTL: 60 seconds — short enough to recover quickly from a transient Mojang outage or rate limit, long
-	 * enough that a chatty server does not repeat a blocking lookup for every message. Capacity: 4096 entries,
-	 * cleared when the cap is reached.
-	 */
+	// Retry after this epoch millisecond to avoid repeated calls during outages.
 	private static final Map<String, Long> FAILURE_CACHE = new ConcurrentHashMap<>();
 	private static final long FAILURE_CACHE_TTL_MILLIS = 60_000L;
 	private static final int CACHE_MAX_ENTRIES = 4096;
 
-	/**
-	 * Diagnostic reason of the last failed lookup per UUID, kept so a caller that sees the negative cache can
-	 * still explain why the name is unavailable.
-	 */
+	// Retain diagnostics while retries are suppressed.
 	private static final Map<String, String> FAILURE_REASONS = new ConcurrentHashMap<>();
 
 	private MojangUtils() {
@@ -65,17 +49,7 @@ public final class MojangUtils {
 	public record PlayerNameLookup(String name, String failure) {
 	}
 
-	/**
-	 * Resolves a Minecraft player name and reports the reason when it cannot be resolved.
-	 * <p>
-	 * Offline-mode UUIDs (version 3) yield {@code offlineFallbackName} if non-null (otherwise "N/A") without
-	 * a network call; all other UUIDs are looked up on the Mojang session server. Failed lookups are cached
-	 * negatively for 60 seconds, and the failure reason stays available for diagnostics.
-	 *
-	 * @param uuidString          The UUID string (standard dashed format).
-	 * @param offlineFallbackName The player name to use for offline UUIDs, or null.
-	 * @return The lookup outcome; {@code name} is null when resolution failed.
-	 */
+	/** Resolves a cached name first. Offline UUIDs use the supplied name or N/A without contacting Mojang. */
 	public static PlayerNameLookup lookupPlayerName(String uuidString, String offlineFallbackName) {
 		if (uuidString == null || uuidString.isBlank()) {
 			return new PlayerNameLookup(null, "empty UUID");
@@ -89,7 +63,6 @@ public final class MojangUtils {
 		Long failedUntil = FAILURE_CACHE.get(uuidString);
 		if (failedUntil != null) {
 			if (failedUntil > System.currentTimeMillis()) {
-				// A recent lookup failed; do not block the caller again, but explain why it is unavailable.
 				String previous = FAILURE_REASONS.get(uuidString);
 				return new PlayerNameLookup(null, "recent lookup failed"
 						+ (previous == null ? "" : " (" + previous + ")")
@@ -102,14 +75,11 @@ public final class MojangUtils {
 			UUID uuid = UUID.fromString(uuidString);
 
 			if (uuid.version() == 3) {
-				// Offline UUIDs are generated from "OfflinePlayer:" + name
-				// We cannot reverse this, so use the fallback name or "N/A"
 				String name = (offlineFallbackName != null) ? offlineFallbackName : "N/A";
 				cacheName(uuidString, name);
 				return new PlayerNameLookup(name, null);
 			}
 
-			// Online UUID (version 4) - query Mojang
 			String dashlessUuid = uuidString.replace("-", "");
 			String response = HttpUtils.get(PROFILE_CLIENT, PROFILE_URL + dashlessUuid);
 			JsonNode profile = JSON_MAPPER.readTree(response);
@@ -130,16 +100,7 @@ public final class MojangUtils {
 		}
 	}
 
-	/**
-	 * Resolves a Minecraft player name from a UUID string, with an optional fallback name for offline-mode
-	 * UUIDs. Offline-mode UUIDs (version 3) yield {@code offlineFallbackName} if non-null, otherwise "N/A";
-	 * online-mode UUIDs (version 4) query the Mojang session server. Network failures fall back to the raw
-	 * UUID, and a failed lookup is not retried for the next 60 seconds.
-	 *
-	 * @param uuidString          The UUID string (standard dashed format).
-	 * @param offlineFallbackName The player name to use for offline UUIDs, or null.
-	 * @return The resolved player name, or the fallback/"N/A"/UUID string if resolution fails.
-	 */
+	/** Returns the UUID when name resolution fails. */
 	public static String resolvePlayerName(String uuidString, String offlineFallbackName) {
 		PlayerNameLookup lookup = lookupPlayerName(uuidString, offlineFallbackName);
 		if (lookup.name() != null) {

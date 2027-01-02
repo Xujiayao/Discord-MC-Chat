@@ -232,9 +232,7 @@ public final class CommandPackets {
 		public static final class RequestPacket extends Packet {
 			public final String minecraftUuid;
 			public final String playerName;
-			/**
-			 * Whether this request is a join-time pre-check.
-			 */
+			/** Distinguishes an automatic login or join check from a manual link request. */
 			public final boolean joinCheck;
 
 			public RequestPacket(String minecraftUuid, String playerName, boolean joinCheck) {
@@ -247,21 +245,10 @@ public final class CommandPackets {
 		/** Returns a link or a verification code to the requesting server. */
 		public static final class ResponsePacket extends Packet {
 			public final String minecraftUuid;
-			/**
-			 * Verification code, or empty when already linked.
-			 */
+			/** Absent when the caller needs no verification code. */
 			public final String code;
-			/**
-			 * Whether the player is already linked.
-			 */
 			public final boolean alreadyLinked;
-			/**
-			 * Linked Discord display name when already linked.
-			 */
 			public final String discordName;
-			/**
-			 * Whether this response answers a join-time pre-check (see {@link RequestPacket#joinCheck}).
-			 */
 			public final boolean joinCheck;
 
 			public ResponsePacket(String minecraftUuid, String code, boolean alreadyLinked, String discordName, boolean joinCheck) {
@@ -280,9 +267,6 @@ public final class CommandPackets {
 		 */
 		public static final class StatePacket extends Packet {
 			public final String minecraftUuid;
-			/**
-			 * Whether the UUID is linked to a Discord account now.
-			 */
 			public final boolean linked;
 
 			public StatePacket(String minecraftUuid, boolean linked) {
@@ -293,9 +277,6 @@ public final class CommandPackets {
 
 		/** Applies the desired permission levels to linked accounts. */
 		public static final class OpSyncPacket extends Packet {
-			/**
-			 * Mapping of Minecraft UUID to OP level.
-			 */
 			public final Map<String, Integer> opLevels;
 
 			public OpSyncPacket(Map<String, Integer> opLevels) {
@@ -323,13 +304,7 @@ public final class CommandPackets {
 		/** Reports which Discord account was unlinked, if any. */
 		public static final class ResponsePacket extends Packet {
 			public final String minecraftUuid;
-			/**
-			 * Whether unlink succeeded.
-			 */
 			public final boolean success;
-			/**
-			 * Previously linked Discord display name.
-			 */
 			public final String discordName;
 
 			public ResponsePacket(String minecraftUuid, boolean success, String discordName) {

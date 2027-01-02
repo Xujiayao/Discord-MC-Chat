@@ -24,11 +24,7 @@ import static com.xujiayao.discord_mc_chat.Constants.YAML_MAPPER;
  */
 public final class I18nManager {
 
-	/**
-	 * Replaced as a whole by {@link #loadDmccTranslations()} and never mutated after publication, so readers
-	 * see either the previous or the fully built new map, never a half-loaded one (the previous implementation
-	 * cleared and refilled a shared {@code HashMap} in place).
-	 */
+	// Publish a complete translation table on reload. Readers never mutate it.
 	private static volatile Map<String, String> dmccTranslations = new HashMap<>();
 
 	private static final Path CUSTOM_MESSAGES_DIR = Paths.get("./config/discord_mc_chat/custom_messages");
@@ -42,12 +38,7 @@ public final class I18nManager {
 		return language;
 	}
 
-	/**
-	 * @return The detected language code (e.g., "zh_cn") if supported, otherwise "en_us".
-	 */
 	public static String detectLanguage() {
-		// Locale.ROOT: language codes are compared as plain ASCII, so the default locale must not be able to
-		// change the result (the Turkish locale would turn "I" into "ı").
 		String code = Locale.getDefault().toString().toLowerCase(Locale.ROOT);
 
 		if (I18nManager.class.getResource("/lang/" + code + ".yml") != null) {
@@ -79,7 +70,6 @@ public final class I18nManager {
 			return false;
 		}
 
-		// For client-only mode, we only need DMCC translations for logs and basic messages.
 		if (!"multi_server_client".equals(ModeManager.getMode())) {
 			if (!loadCustomMessages()) {
 				return false;
@@ -105,8 +95,6 @@ public final class I18nManager {
 	private static boolean loadDmccTranslations() {
 		String resourcePath = "/lang/" + language + ".yml";
 
-		// Build into a fresh map and publish it with a single volatile write, so a concurrent reader can never
-		// observe a partially filled translation table.
 		Map<String, String> translations = new HashMap<>();
 
 		try (InputStream inputStream = I18nManager.class.getResourceAsStream(resourcePath)) {
@@ -151,7 +139,6 @@ public final class I18nManager {
 				templateMessages = YAML_MAPPER.readTree(templateStream);
 			}
 
-			// `errorOnUnmodified` is false because users might not need to customize messages.
 			if (!YamlUtils.validate(userMessages, templateMessages, false)) {
 				LOGGER.error(I18nManager.getDmccTranslation("utils.i18n.custom_validation_failed"));
 				return false;
@@ -166,12 +153,8 @@ public final class I18nManager {
 		return false;
 	}
 
-	/**
-	 * Gets a translation from DMCC's internal translation files (lang/*.yml). Placeholders use <code>{}</code>.
-	 */
+	/** Formats an internal translation or returns its key if missing. */
 	public static String getDmccTranslation(String key, Object... args) {
-		// Single volatile read of the published snapshot: the map is never mutated in place, so this is safe
-		// without locking and can not observe a half-loaded table.
 		String translation = dmccTranslations.getOrDefault(key, key);
 		return StringUtils.format(translation, args);
 	}

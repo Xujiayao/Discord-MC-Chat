@@ -37,22 +37,11 @@ public final class LoggerImpl extends LegacyAbstractLogger {
 	private static volatile boolean fileWriterInitialized = false;
 	private static volatile boolean consoleAnsiEnabled = true;
 
-	/**
-	 * Path of the log file currently written by this JVM; the Standalone console forwarder tails it so the
-	 * Discord channel receives the same lines (including startup history and stack traces) as the console.
-	 */
+	// The standalone console forwarder replays this process's log from its beginning.
 	private static volatile Path currentLogFilePath;
 
-	/**
-	 * Format of the per-line log timestamp. {@link DateTimeFormatter} is immutable and thread-safe, so it can
-	 * be shared instead of allocating a {@link SimpleDateFormat} for every log line.
-	 */
 	private static final DateTimeFormatter LOG_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss");
 
-	/**
-	 * Whether this runtime is a Minecraft environment. Resolved once at class initialization (the runtime
-	 * classpath cannot change afterwards) instead of probing the classpath on every log line.
-	 */
 	private static final boolean IS_MINECRAFT_ENV = EnvironmentUtils.isMinecraftEnvironment();
 
 	private final Object minecraftLogger;
@@ -94,10 +83,6 @@ public final class LoggerImpl extends LegacyAbstractLogger {
 		}
 	}
 
-	/**
-	 * Opens the log file of this JVM once. Called on construction, and again after {@link #shutdown()} so that a
-	 * Standalone JVM which shuts the logger down without exiting keeps writing log lines to a file.
-	 */
 	private static void initializeFileWriter() {
 		synchronized (LoggerImpl.class) {
 			if (!fileWriterInitialized) {
@@ -105,7 +90,6 @@ public final class LoggerImpl extends LegacyAbstractLogger {
 					Files.createDirectories(Paths.get("logs"));
 					String fileName = "logs/DMCC_" + new SimpleDateFormat("yyyyMMdd_HHmmss").format(new Date()) + ".log";
 					Path logFilePath = Paths.get(fileName);
-					// UTF-8 instead of the platform default charset, which is not UTF-8 on every platform.
 					fileWriter = new PrintWriter(Files.newBufferedWriter(logFilePath, StandardCharsets.UTF_8,
 							StandardOpenOption.CREATE, StandardOpenOption.APPEND), true);
 					currentLogFilePath = logFilePath;
@@ -119,12 +103,7 @@ public final class LoggerImpl extends LegacyAbstractLogger {
 		}
 	}
 
-	/**
-	 * Only the Standalone environment requires this cleanup.
-	 * <p>
-	 * The writer is closed and forgotten, so a later log call opens a new log file instead of writing into the
-	 * closed one, where every line would be dropped silently.
-	 */
+	/** Release the writer so a later standalone log call can reopen it. */
 	public static void shutdown() {
 		synchronized (LoggerImpl.class) {
 			if (fileWriter != null) {
@@ -139,15 +118,10 @@ public final class LoggerImpl extends LegacyAbstractLogger {
 		consoleAnsiEnabled = enabled;
 	}
 
-	/**
-	 * @return the log file currently written by this JVM, or null before the first line was logged
-	 */
+	/** The last log opened successfully in this JVM, or null before initialization. */
 	public static Path getCurrentLogFilePath() {
 		return currentLogFilePath;
 	}
-
-	// TRACE and DEBUG are intentionally disabled in DMCC: isTraceEnabled()/isDebugEnabled() always
-	// return false, so the inherited trace()/debug() methods are deliberate no-ops.
 
 	@Override
 	public boolean isTraceEnabled() {
@@ -181,14 +155,11 @@ public final class LoggerImpl extends LegacyAbstractLogger {
 
 	@Override
 	protected void handleNormalizedLoggingCall(Level level, Marker marker, String message, Object[] arguments, Throwable throwable) {
-		// StringUtils.format() returns the message unchanged when there are no arguments, which is exactly
-		// what the previous hand-written overloads did for the (msg) and (msg, throwable) forms.
 		log(level.name(), StringUtils.format(message, arguments), throwable);
 	}
 
 	private void log(String level, String msg, Throwable t) {
-		// Escaping collapses newlines in msg into the literal two-character sequence "\n",
-		// so every log line stays a single physical line in both the file and the console.
+		// Keep embedded newlines in a message on one physical line.
 		msg = StringUtils.escape(msg);
 
 		if (IS_MINECRAFT_ENV) {
@@ -208,7 +179,6 @@ public final class LoggerImpl extends LegacyAbstractLogger {
 			String thread = Thread.currentThread().getName();
 
 			if (!fileWriterInitialized) {
-				// shutdown() closed the log file of this JVM: re-open it instead of dropping these lines.
 				initializeFileWriter();
 			}
 

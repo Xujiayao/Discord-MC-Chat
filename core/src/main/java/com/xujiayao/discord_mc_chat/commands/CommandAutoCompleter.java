@@ -22,17 +22,11 @@ public final class CommandAutoCompleter {
 	private CommandAutoCompleter() {
 	}
 
-	/**
-	 * Generates auto-complete suggestions based on the current input and sender's OP level.
-	 * <p>
-	 * The input represents the full command string the user has typed so far
-	 * (e.g., "log lat", "hel", "info").
-	 */
+	/** Accepts the entire input, including trailing spaces that start a new argument. */
 	public static List<String> getSuggestions(String input, int opLevel) {
 		List<String> suggestions = new ArrayList<>();
 
 		if (input == null || input.isBlank()) {
-			// Return all command names authorized for this OP level
 			CommandManager.getCommands().stream()
 					.sorted(Comparator.comparing(Command::name))
 					.forEach(cmd -> addCommandIfAuthorized(cmd, opLevel, suggestions));
@@ -50,9 +44,8 @@ public final class CommandAutoCompleter {
 
 		String commandName = parts[0].toLowerCase();
 
-		// User is typing command name (no trailing space yet)
 		if (parts.length == 1 && !hasTrailingSpace) {
-			// Special-case commands with argument auto-complete even when command name is exact.
+			// Offer arguments even before the first space after an exact command name.
 			switch (commandName) {
 				case "stats" -> {
 					return suggestStats(parts, false, opLevel);
@@ -74,13 +67,11 @@ public final class CommandAutoCompleter {
 			return suggestions;
 		}
 
-		// Command + args stage
 		return switch (commandName) {
 			case "stats" -> suggestStats(parts, hasTrailingSpace, opLevel);
 			case "log" -> suggestLog(parts, opLevel);
 			case "whitelist" -> suggestWhitelist(parts, hasTrailingSpace, opLevel);
 			default -> {
-				// For commands without argument auto-complete, suggest the command itself if no args.
 				Command command = null;
 				for (Command cmd : CommandManager.getCommands()) {
 					if (cmd.name().equals(commandName)) {
@@ -104,7 +95,6 @@ public final class CommandAutoCompleter {
 
 		List<String> logFiles = LogFileUtils.listLogFiles();
 
-		// "log" (exact, no space) or "log " => first-argument suggestions
 		if (parts.length == 1) {
 			for (String file : logFiles) {
 				suggestions.add("log " + file);
@@ -112,7 +102,6 @@ public final class CommandAutoCompleter {
 			return suggestions;
 		}
 
-		// "log <file...>"
 		if (parts.length == 2) {
 			String fileInput = parts[1];
 			String lowerInput = fileInput.toLowerCase();
@@ -132,8 +121,7 @@ public final class CommandAutoCompleter {
 				}
 			}
 
-			// Strategy: show longer prefix candidates first, then exact match.
-			// For single-argument commands, exact match should still be included.
+			// Keep an exact match selectable after the longer and partial matches.
 			for (String file : prefix) {
 				suggestions.add("log " + file);
 			}
@@ -146,7 +134,6 @@ public final class CommandAutoCompleter {
 			return suggestions;
 		}
 
-		// More than one argument: log has no additional arguments
 		return suggestions;
 	}
 
@@ -161,7 +148,6 @@ public final class CommandAutoCompleter {
 			return suggestions;
 		}
 
-		// "stats" (exact, no space) or "stats " => first-argument suggestions
 		if (parts.length == 1) {
 			for (String type : provider.getStatTypes()) {
 				suggestions.add("stats " + type + " <stat>");
@@ -169,7 +155,6 @@ public final class CommandAutoCompleter {
 			return suggestions;
 		}
 
-		// Typing first argument: "stats <type...>"
 		if (parts.length == 2 && !hasTrailingSpace) {
 			String typeInput = normalizeMinecraftNamespace(parts[1]);
 			String lowerType = typeInput.toLowerCase();
@@ -189,7 +174,6 @@ public final class CommandAutoCompleter {
 				}
 			}
 
-			// Before a trailing space is entered, show possible longer type matches first.
 			for (String type : prefixType) {
 				suggestions.add("stats " + type + " <stat>");
 			}
@@ -197,8 +181,7 @@ public final class CommandAutoCompleter {
 				suggestions.add("stats " + type + " <stat>");
 			}
 
-			// On exact type match, start second-argument suggestions immediately
-			// (but keep them after longer prefix candidates).
+			// An exact type starts stat suggestions even before the next space.
 			if (!exactType.isEmpty()) {
 				String type = exactType.getFirst();
 				for (String stat : provider.getStatNames(type)) {
@@ -209,7 +192,6 @@ public final class CommandAutoCompleter {
 			return suggestions;
 		}
 
-		// "stats <type> "
 		if (parts.length == 2) {
 			String type = normalizeMinecraftNamespace(parts[1]);
 			for (String stat : provider.getStatNames(type)) {
@@ -218,7 +200,6 @@ public final class CommandAutoCompleter {
 			return suggestions;
 		}
 
-		// Typing second argument: "stats <type> <stat...>"
 		if (parts.length == 3 && !hasTrailingSpace) {
 			String type = normalizeMinecraftNamespace(parts[1]);
 			String statInput = normalizeMinecraftNamespace(parts[2]);
@@ -239,8 +220,6 @@ public final class CommandAutoCompleter {
 				}
 			}
 
-			// Before trailing space, show longer prefix candidates first, then exact.
-			// Exact should still be included.
 			for (String stat : prefixStat) {
 				suggestions.add("stats " + type + " " + stat);
 			}
@@ -254,7 +233,6 @@ public final class CommandAutoCompleter {
 			return suggestions;
 		}
 
-		// "stats <type> <stat> " or more arguments (stats only has 2 args)
 		return suggestions;
 	}
 
@@ -268,23 +246,19 @@ public final class CommandAutoCompleter {
 			return suggestions;
 		}
 
-		// whitelist / whitelist  => always show template
 		if (parts.length == 1) {
 			suggestions.add("whitelist <player>");
 			return suggestions;
 		}
 
-		// whitelist a => only echo user's current input
 		if (parts.length == 2) {
 			if (hasTrailingSpace) {
-				// whitelist a<space> means an unknown second argument slot appears, return empty.
 				return suggestions;
 			}
 			suggestions.add("whitelist " + parts[1]);
 			return suggestions;
 		}
 
-		// Extra arguments appear (e.g. whitelist a b) => empty
 		return suggestions;
 	}
 

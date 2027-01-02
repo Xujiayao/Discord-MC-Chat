@@ -13,37 +13,13 @@ public final class EventPackets {
 	}
 
 	public static final class DiscordRelayPacket extends Packet {
-		/**
-		 * Discord event type.
-		 */
 		public final EventType type;
-		/**
-		 * Main message segments.
-		 */
 		public final List<TextSegment> segments;
-		/**
-		 * Reply/reference message segments.
-		 */
 		public List<TextSegment> replySegments;
-		/**
-		 * Mention notification text.
-		 */
 		public String mentionNotificationText;
-		/**
-		 * Mention notification style.
-		 */
 		public String mentionNotificationStyle;
-		/**
-		 * Mentioned player UUIDs.
-		 */
 		public List<String> mentionedPlayerUuids;
-		/**
-		 * Whether @everyone was detected.
-		 */
 		public boolean mentionEveryone;
-		/**
-		 * Edited message segments for edit events.
-		 */
 		public List<TextSegment> editedMessageSegments;
 
 		public DiscordRelayPacket(EventType type, List<TextSegment> segments) {
@@ -61,13 +37,7 @@ public final class EventPackets {
 	}
 
 	public static final class MinecraftEventPacket extends Packet {
-		/**
-		 * Minecraft event type.
-		 */
 		public final MessageType type;
-		/**
-		 * Placeholder map used for rendering message templates.
-		 */
 		public final Map<String, String> placeholders;
 
 		public MinecraftEventPacket(MessageType type, Map<String, String> placeholders) {
@@ -92,37 +62,14 @@ public final class EventPackets {
 	}
 
 	public static final class MinecraftRelayPacket extends Packet {
-		/**
-		 * Parsed message segments.
-		 */
 		public final List<TextSegment> segments;
-		/**
-		 * Raw component JSON for tellraw relay.
-		 */
+		// Preserve the original tellraw component and its insertion point for per-client rendering.
 		public String componentJson;
-		/**
-		 * Placeholder token to replace with component text.
-		 */
 		public String componentPlaceholder;
-		/**
-		 * Plain text generated from component JSON.
-		 */
 		public String componentText;
-		/**
-		 * Mention notification text.
-		 */
 		public String mentionNotificationText;
-		/**
-		 * Mention notification style.
-		 */
 		public String mentionNotificationStyle;
-		/**
-		 * Mentioned player UUIDs.
-		 */
 		public List<String> mentionedPlayerUuids;
-		/**
-		 * Whether @everyone was detected.
-		 */
 		public boolean mentionEveryone;
 
 		public MinecraftRelayPacket(List<TextSegment> segments) {
@@ -131,9 +78,6 @@ public final class EventPackets {
 	}
 
 	public static final class ConsoleLogBatchPacket extends Packet {
-		/**
-		 * Log lines in this batch.
-		 */
 		public final List<String> lines;
 
 		public ConsoleLogBatchPacket(List<String> lines) {

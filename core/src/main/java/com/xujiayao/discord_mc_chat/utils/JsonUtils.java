@@ -28,24 +28,12 @@ public final class JsonUtils {
 	private JsonUtils() {
 	}
 
-	/**
-	 * Converts a JSON String to a Map of String to String.
-	 *
-	 * @param json The JSON String to convert
-	 * @return The converted Map
-	 */
+	/** The YAML reader also accepts translation packs containing hash comments. */
 	public static Map<String, String> toStringMap(String json) {
 		return YAML_MAPPER.readValue(normalize(json), new TypeReference<Map<String, String>>() {
 		});
 	}
 
-	/**
-	 * Converts JSON from a Reader to a Map of String to String.
-	 *
-	 * @param reader The Reader to read JSON from
-	 * @return The converted Map
-	 * @throws IOException If reading or parsing fails
-	 */
 	public static Map<String, String> toStringMap(Reader reader) throws IOException {
 		StringWriter writer = new StringWriter();
 		reader.transferTo(writer);
@@ -53,22 +41,12 @@ public final class JsonUtils {
 		});
 	}
 
-	/**
-	 * Parses JSON from an InputStream into a Map of String to String.
-	 *
-	 * @param inputStream The InputStream to parse from
-	 * @return The parsed Map
-	 * @throws IOException If parsing fails
-	 */
 	public static Map<String, String> toStringMap(InputStream inputStream) throws IOException {
 		return YAML_MAPPER.readValue(normalize(new String(inputStream.readAllBytes(), StandardCharsets.UTF_8)), new TypeReference<Map<String, String>>() {
 		});
 	}
 
-	/**
-	 * Strips line and block comments from JSON, and expands leading tabs to two spaces.
-	 * Required because BlazeAndCaves stat/advancement resources are not strict JSON.
-	 */
+	/** Removes comments outside string literals and expands indentation tabs for legacy translation packs. */
 	private static String normalize(String input) {
 		StringBuilder normalized = new StringBuilder(input.length());
 		boolean inString = false;
