@@ -296,13 +296,7 @@ public final class MinecraftMessageParser {
 			membersById.put(member.getId(), member);
 		}
 
-		// getAllLinks is a live view. Its ArrayLists are mutated under the manager's class monitor.
-		// Keep the lock only for the snapshot, never while consulting JDA or constructing aliases.
-		Map<String, List<LinkedAccountManager.LinkEntry>> allLinks = new HashMap<>();
-		synchronized (LinkedAccountManager.class) {
-			LinkedAccountManager.getAllLinks().forEach((id, links) -> allLinks.put(id, List.copyOf(links)));
-		}
-		for (Map.Entry<String, List<LinkedAccountManager.LinkEntry>> entry : allLinks.entrySet()) {
+		for (var entry : LinkedAccountManager.getAllLinks().entrySet()) {
 			String discordId = entry.getKey();
 			List<String> linkedUuids = entry.getValue().stream().map(LinkedAccountManager.LinkEntry::minecraftUuid).toList();
 			context.linkedByDiscordId.put(discordId, linkedUuids);

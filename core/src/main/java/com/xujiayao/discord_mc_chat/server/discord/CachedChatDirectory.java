@@ -11,7 +11,11 @@ import net.dv8tion.jda.api.entities.emoji.RichCustomEmoji;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Cache-only hub adapter. Unknown, ambiguous and inaccessible destinations get no directory. */
+/**
+ * Builds a display directory from cached members visible to the bound channel.
+ *
+ * @author Xujiayao
+ */
 public final class CachedChatDirectory {
 	private CachedChatDirectory() {
 	}
@@ -24,22 +28,14 @@ public final class CachedChatDirectory {
 		Guild guild = channel.getGuild();
 		DisplayDirectory directory = new DisplayDirectory();
 		if (settings.mentions()) {
-			// Do not export a guild member list. Only consider already linked, cached members who
-			// can see the chat channel. In particular, never resolve missing names through REST.
-			for (String id : LinkedAccountManager.getAllLinks().keySet()) {
-				Member member = guild.getMemberById(id);
+			for (var account : LinkedAccountManager.getAllLinks().entrySet()) {
+				Member member = guild.getMemberById(account.getKey());
 				if (member == null || !member.hasAccess(channel)) continue;
 
-				List<LinkedAccountManager.LinkEntry> links;
-				synchronized (LinkedAccountManager.class) {
-					// The live map's values are mutable lists. Copy under the link/unlink lock.
-					links = LinkedAccountManager.getLinkEntriesByDiscordId(id);
-				}
-				if (links.isEmpty()) continue;
 				List<String> names = new ArrayList<>();
 				names.add(member.getEffectiveName());
 				names.add(member.getUser().getName());
-				for (var link : links) names.add(link.playerName());
+				for (var link : account.getValue()) names.add(link.playerName());
 				directory.target(member.getColors().getPrimary(), names);
 			}
 			for (Role role : guild.getRoles()) {
