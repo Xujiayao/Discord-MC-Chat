@@ -330,7 +330,8 @@ utils:
     upgrade_prompt: "Back up your configuration and transfer your settings to the new template."
     unrecognized_keys: "Your configuration file contains the following unrecognized keys:"
     missing_keys: "Your configuration file is missing the following required keys:"
-    type_mismatch: "Your configuration file has type mismatch issues:"
+    type_mismatch: "Configuration type mismatches (expected / actual):"
+    invalid_values: "Invalid configuration values:"
     unchanged_keys: "The following configuration keys are still unchanged from the template:"
   network:
     packet_rejected: "Rejected packet from {}: {}"

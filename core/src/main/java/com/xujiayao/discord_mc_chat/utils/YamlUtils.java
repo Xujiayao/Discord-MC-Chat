@@ -4,46 +4,37 @@ import com.xujiayao.discord_mc_chat.config.I18nManager;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
-import java.util.HashSet;
+import java.io.IOException;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.function.BiConsumer;
-import java.util.regex.Pattern;
 
-import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 import static com.xujiayao.discord_mc_chat.Constants.JSON_MAPPER;
+import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
+ * Validates YAML documents against the bundled template for their mode or language.
+ *
  * @author Xujiayao
  */
 public final class YamlUtils {
-
-	private static final List<String> REQUIRED_MODIFIED_KEYS = List.of(
-			"discord.bot.token",
-			"multi_server.server_name",
-			"multi_server.connection.shared_secret"
-	);
-
-	private static final Pattern PATH_SEPARATOR = Pattern.compile("\\.");
+	private static final Set<String> REQUIRED_MODIFIED_KEYS = Set.of(
+			"discord.bot.token", "multi_server.server_name", "multi_server.connection.shared_secret");
 
 	private YamlUtils() {
 	}
 
-	/** Only the main configuration requires the user to edit the generated template. */
 	public static boolean validate(JsonNode userConfig, JsonNode templateConfig, boolean errorOnUnmodified) {
 		if (errorOnUnmodified && userConfig.equals(templateConfig)) {
 			LOGGER.error(I18nManager.getDmccTranslation("utils.yaml.unmodified"));
 			return false;
 		}
 
-		JsonNode configVersion = userConfig.path("version");
-		int expectedVersion = templateConfig.path("version").asInt();
-
-		if (!configVersion.isInt() || configVersion.asInt() != expectedVersion) {
-			String actualVersion = configVersion.isMissingNode() ? "<missing>" : configVersion.asString();
-			LOGGER.error(I18nManager.getDmccTranslation("utils.yaml.version_mismatch", expectedVersion, actualVersion));
+		JsonNode version = userConfig.path("version");
+		int expected = templateConfig.path("version").asInt();
+		if (!version.isInt() || version.asInt() != expected) {
+			String actual = version.isMissingNode() ? "<missing>" : version.asString();
+			LOGGER.error(I18nManager.getDmccTranslation("utils.yaml.version_mismatch", expected, actual));
 			LOGGER.error(I18nManager.getDmccTranslation("utils.yaml.upgrade_prompt"));
 			return false;
 		}
@@ -51,157 +42,83 @@ public final class YamlUtils {
 		if (templateConfig.path("permissions").has("user_mappings")) {
 			templateConfig = withMappingShapes(templateConfig);
 		}
-
-		// Sorted sets: the reported key lists must not depend on hash order.
-		Set<String> missingKeys = new TreeSet<>();
-		Set<String> extraKeys = new TreeSet<>();
-		findKeyDiffs(templateConfig, userConfig, "", missingKeys, extraKeys);
-
-		if (!extraKeys.isEmpty() || !missingKeys.isEmpty()) {
-			if (!extraKeys.isEmpty()) {
-				LOGGER.error(I18nManager.getDmccTranslation("utils.yaml.unrecognized_keys"));
-				for (String key : extraKeys) {
-					LOGGER.error("  - {}", key);
-				}
-			}
-			if (!missingKeys.isEmpty()) {
-				LOGGER.error(I18nManager.getDmccTranslation("utils.yaml.missing_keys"));
-				for (String key : missingKeys) {
-					LOGGER.error("  - {}", key);
-				}
-			}
-			return false;
-		}
-
-		Set<String> typeIssues = validateNodeTypes(templateConfig, userConfig, "");
-		if (!typeIssues.isEmpty()) {
-			LOGGER.error(I18nManager.getDmccTranslation("utils.yaml.type_mismatch"));
-			for (String issue : typeIssues) {
-				LOGGER.error("  - {}", issue);
-			}
-			return false;
-		}
-
-		Set<String> unmodifiedKeys = findUnmodifiedKeys(userConfig, templateConfig);
-		if (!unmodifiedKeys.isEmpty()) {
-			LOGGER.error(I18nManager.getDmccTranslation("utils.yaml.unchanged_keys"));
-			for (String key : unmodifiedKeys) {
-				LOGGER.error("  - {}", key);
-			}
-			return false;
-		}
-
-		return true;
+		Validation check = new Validation();
+		check.compare(templateConfig, userConfig, "");
+		return check.report();
 	}
 
-	/** Empty permission lists grant nothing by default. Use the item shapes only during validation. */
+	/** Empty permission lists grant nothing by default. Use item shapes only during validation. */
 	private static JsonNode withMappingShapes(JsonNode template) {
 		var copy = template.deepCopy();
 		var permissions = (ObjectNode) copy.path("permissions");
-		String mode = template.path("mode").asString();
 		try (var stream = YamlUtils.class.getResourceAsStream("/schema/permission_mappings.json")) {
 			if (stream == null) throw new IllegalStateException("Missing permission mapping schema");
-			JsonNode shapes = JSON_MAPPER.readTree(stream).required(mode);
+			JsonNode shapes = JSON_MAPPER.readTree(stream).required(template.path("mode").asString());
 			for (String key : List.of("user_mappings", "role_mappings")) {
 				permissions.set(key, shapes.required(key));
 			}
-		} catch (java.io.IOException e) {
+		} catch (IOException e) {
 			throw new IllegalStateException("Cannot read permission mapping schema", e);
 		}
 		return copy;
 	}
 
-	private static void findKeyDiffs(JsonNode template, JsonNode config, String path, Set<String> missingKeys, Set<String> extraKeys) {
-		if (template.isObject() && config.isObject()) {
-			forEachObjectField(template, path, (field, currentPath) -> {
-				if (!config.has(field)) {
-					missingKeys.add(currentPath);
-				} else {
-					findKeyDiffs(template.get(field), config.get(field), currentPath, missingKeys, extraKeys);
+	/** Collects sorted paths during one traversal. Values can contain credentials and stay out of diagnostics. */
+	private static final class Validation {
+		private final Set<String> missing = new TreeSet<>();
+		private final Set<String> extra = new TreeSet<>();
+		private final Set<String> types = new TreeSet<>();
+		private final Set<String> unchanged = new TreeSet<>();
+		private final Set<String> invalid = new TreeSet<>();
+
+		void compare(JsonNode template, JsonNode node, String path) {
+			if (node.isMissingNode()) {
+				missing.add(path);
+			} else if (template.getNodeType() != node.getNodeType()) {
+				// A list with no YAML entries may be written as a bare key.
+				if (template.isArray() && node.isNull()) return;
+				types.add((path.isEmpty() ? "(root)" : path) + ": " + template.getNodeType() + " / " + node.getNodeType());
+			} else if (template.isObject()) {
+				String prefix = path.isEmpty() ? "" : path + ".";
+				for (var field : template.properties()) {
+					compare(field.getValue(), node.path(field.getKey()), prefix + field.getKey());
 				}
-			});
-			forEachObjectField(config, path, (field, currentPath) -> {
-				if (!template.has(field)) {
-					extraKeys.add(currentPath);
+				for (String key : node.propertyNames()) {
+					if (!template.has(key)) extra.add(prefix + key);
 				}
-			});
-		} else if (template.isArray() && config.isArray() && !template.isEmpty()) {
-			// The first template element defines the shape of every item.
-			JsonNode templateItem = template.get(0);
-			for (int i = 0; i < config.size(); i++) {
-				findKeyDiffs(templateItem, config.get(i), path + "[" + i + "]", missingKeys, extraKeys);
-			}
-		}
-	}
-
-	private static Set<String> validateNodeTypes(JsonNode template, JsonNode config, String path) {
-		Set<String> issues = new HashSet<>();
-
-		if (template.getNodeType() != config.getNodeType()) {
-			// A list key with no YAML value represents an empty list.
-			if (!(template.isArray() && config.isNull())) {
-				issues.add((path.isEmpty() ? "(root)" : path) + ": Expected type " + template.getNodeType()
-						+ " but found " + config.getNodeType());
-			}
-			return issues; // If types mismatch, don't recurse further at this node
-		}
-
-		if (template.isObject()) {
-			forEachObjectField(template, path, (fieldName, currentPath) -> {
-				JsonNode templateValue = template.get(fieldName);
-				JsonNode configValue = config.path(fieldName);
-
-				if (!configValue.isMissingNode()) {
-					issues.addAll(validateNodeTypes(templateValue, configValue, currentPath));
+			} else if (template.isArray() && !template.isEmpty()) {
+				for (int i = 0; i < node.size(); i++) {
+					compare(template.get(0), node.get(i), path + "[" + i + "]");
 				}
-			});
-		}
-
-		else if (template.isArray() && !template.isEmpty() && config.isArray()) {
-			JsonNode templateItem = template.get(0);
-
-			for (int i = 0; i < config.size(); i++) {
-				JsonNode configItem = config.get(i);
-				String currentPath = path + "[" + i + "]";
-
-				issues.addAll(validateNodeTypes(templateItem, configItem, currentPath));
+			} else if (REQUIRED_MODIFIED_KEYS.contains(path)) {
+				if (node.equals(template)) unchanged.add(path);
+				else if (node.asString().isBlank()) invalid.add(path);
+			} else if (path.equals("multi_server.connection.port")) {
+				checkRange(node, path, 1, 65535);
+			} else if (path.startsWith("permissions.command_levels.") || (path.startsWith("permissions.") && path.endsWith(".op_level"))) {
+				checkRange(node, path, -1, 4);
 			}
 		}
 
-		return issues;
-	}
-
-	private static Set<String> findUnmodifiedKeys(JsonNode config, JsonNode templateConfig) {
-		Set<String> unmodifiedKeys = new HashSet<>();
-
-		for (String key : YamlUtils.REQUIRED_MODIFIED_KEYS) {
-			String[] parts = PATH_SEPARATOR.split(key);
-			JsonNode configNode = config;
-			JsonNode templateNode = templateConfig;
-
-			for (String part : parts) {
-				configNode = configNode.path(part);
-				templateNode = templateNode.path(part);
-			}
-
-			// Required fields vary by mode.
-			if (configNode.isMissingNode() || templateNode.isMissingNode()) {
-				continue;
-			}
-
-			if (configNode.equals(templateNode)) {
-				unmodifiedKeys.add(key);
+		private void checkRange(JsonNode value, String path, int min, int max) {
+			if (!value.isInt() || value.intValue() < min || value.intValue() > max) {
+				invalid.add(path + " (" + min + "–" + max + ")");
 			}
 		}
 
-		return unmodifiedKeys;
-	}
+		boolean report() {
+			log("utils.yaml.unrecognized_keys", extra);
+			log("utils.yaml.missing_keys", missing);
+			log("utils.yaml.type_mismatch", types);
+			log("utils.yaml.unchanged_keys", unchanged);
+			log("utils.yaml.invalid_values", invalid);
+			return extra.isEmpty() && missing.isEmpty() && types.isEmpty() && unchanged.isEmpty() && invalid.isEmpty();
+		}
 
-	private static void forEachObjectField(JsonNode node, String path, BiConsumer<String, String> action) {
-		for (Map.Entry<String, JsonNode> field : node.properties()) {
-			String fieldName = field.getKey();
-			String currentPath = path.isEmpty() ? fieldName : path + "." + fieldName;
-			action.accept(fieldName, currentPath);
+		private void log(String key, Set<String> issues) {
+			if (issues.isEmpty()) return;
+			LOGGER.error(I18nManager.getDmccTranslation(key));
+			for (String issue : issues) LOGGER.error("  - {}", issue);
 		}
 	}
 }

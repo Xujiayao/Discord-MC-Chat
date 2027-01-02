@@ -329,7 +329,8 @@ utils:
     upgrade_prompt: "请备份当前配置，再按新模板迁移设置。"
     unrecognized_keys: "你的配置文件包含以下未识别的键："
     missing_keys: "你的配置文件缺少以下必需的键："
-    type_mismatch: "你的配置文件存在类型不匹配问题："
+    type_mismatch: "以下配置项类型不匹配（期望 / 实际）："
+    invalid_values: "以下配置值无效："
     unchanged_keys: "以下配置键仍未从模板更改："
   network:
     packet_rejected: "已拒绝来自 {} 的数据包：{}"

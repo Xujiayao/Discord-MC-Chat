@@ -91,10 +91,57 @@ class ConfigurationMigrationTest {
 		}
 	}
 
+	@Test void portPermissionRangesAndRequiredValuesAreStrict() throws IOException {
+		var config = template("standalone");
+		var edited = configured(config);
+		var connection = (ObjectNode) edited.at("/multi_server/connection");
+		for (int port : new int[]{0, 1, 65535, 65536}) {
+			connection.put("port", port);
+			assertEquals(port == 1 || port == 65535, YamlUtils.validate(edited, config, true));
+		}
+		connection.put("port", 42.5);
+		assertFalse(YamlUtils.validate(edited, config, true));
+		connection.put("port", 5000);
+		var levels = (ObjectNode) edited.at("/permissions/command_levels");
+		for (int level : new int[]{-2, -1, 0, 4, 5}) {
+			levels.put("link", level);
+			assertEquals(level >= -1 && level <= 4, YamlUtils.validate(edited, config, true));
+		}
+		levels.put("link", 0.5);
+		assertFalse(YamlUtils.validate(edited, config, true));
+		levels.put("link", -1);
+		var item = ((ObjectNode) edited.path("permissions")).putArray("role_mappings").addObject();
+		item.put("role", "Test").put("op_level", 5);
+		var override = item.putArray("server_overrides").addObject().put("server", "SMP").put("op_level", 0);
+		assertFalse(YamlUtils.validate(edited, config, true));
+		item.put("op_level", 4);
+		override.put("op_level", -2);
+		assertFalse(YamlUtils.validate(edited, config, true));
+		override.put("op_level", 1);
+		assertTrue(YamlUtils.validate(edited, config, true));
+		connection.put("shared_secret", "  ");
+		assertFalse(YamlUtils.validate(edited, config, true));
+		connection.put("shared_secret", "test");
+		((ObjectNode) edited.at("/discord/bot")).put("token", "");
+		assertFalse(YamlUtils.validate(edited, config, true));
+	}
+
+	@Test void bothLocalesExplainInvalidValues() throws IOException {
+		for (String language : List.of("en_us", "zh_cn")) {
+			try (var stream = getClass().getResourceAsStream("/lang/" + language + ".yml")) {
+				assertNotNull(stream);
+				assertFalse(YAML_MAPPER.readTree(stream).at("/utils/yaml/invalid_values").asString("").isBlank());
+			}
+		}
+	}
+
 	@Test void clientNeedsOnlyCommandLevels() throws IOException {
 		var client = template("multi_server_client");
 		assertTrue(YamlUtils.validate(configured(client), client, true));
 		assertEquals(1, client.path("permissions").size());
 		assertEquals(-1, client.at("/permissions/command_levels/link").intValue());
+		var edited = configured(client);
+		((ObjectNode) edited.path("multi_server")).put("server_name", " ");
+		assertFalse(YamlUtils.validate(edited, client, true));
 	}
 }
