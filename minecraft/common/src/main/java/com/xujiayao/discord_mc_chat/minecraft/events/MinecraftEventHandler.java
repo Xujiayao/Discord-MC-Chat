@@ -9,10 +9,7 @@ import com.mojang.serialization.JsonOps;
 import com.xujiayao.discord_mc_chat.Constants;
 import com.xujiayao.discord_mc_chat.DMCC;
 import com.xujiayao.discord_mc_chat.client.ChatSession;
-import com.xujiayao.discord_mc_chat.commands.impl.StatsCommand;
-import com.xujiayao.discord_mc_chat.config.ConfigManager;
 import com.xujiayao.discord_mc_chat.config.I18nManager;
-import com.xujiayao.discord_mc_chat.config.ModeManager;
 import com.xujiayao.discord_mc_chat.events.CoreEvents;
 import com.xujiayao.discord_mc_chat.events.EventManager;
 import com.xujiayao.discord_mc_chat.minecraft.chat.ChatAttempt;
@@ -23,11 +20,9 @@ import com.xujiayao.discord_mc_chat.minecraft.translations.TranslationManager;
 import com.xujiayao.discord_mc_chat.network.NetworkManager;
 import com.xujiayao.discord_mc_chat.network.message.TextSegment;
 import com.xujiayao.discord_mc_chat.network.packets.ChatPackets;
-import com.xujiayao.discord_mc_chat.network.packets.CommandPackets.Info.ResponsePacket;
 import com.xujiayao.discord_mc_chat.network.packets.CommandPackets.Link.RequestPacket;
 import com.xujiayao.discord_mc_chat.network.packets.EventPackets.MinecraftEventPacket;
 import com.xujiayao.discord_mc_chat.server.message.MinecraftMessageParser;
-import com.xujiayao.discord_mc_chat.utils.EnvironmentUtils;
 import com.xujiayao.discord_mc_chat.utils.ExecutorServiceUtils;
 import com.xujiayao.discord_mc_chat.utils.SkinUtils;
 import net.minecraft.ChatFormatting;
@@ -35,8 +30,6 @@ import net.minecraft.advancements.DisplayInfo;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SuggestionBox;
 import net.minecraft.commands.suggestions.SuggestionContext;
-import net.minecraft.core.Holder;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
@@ -48,10 +41,8 @@ import net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
-import net.minecraft.resources.Identifier;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.ServerTickRateManager;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.LevelBasedPermissionSet;
 import net.minecraft.server.permissions.PermissionLevel;
@@ -61,16 +52,11 @@ import net.minecraft.server.players.ServerOpList;
 import net.minecraft.server.players.ServerOpListEntry;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.stats.StatType;
-import net.minecraft.util.TimeUtil;
 import net.minecraft.world.level.gamerules.GameRules;
-import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 
-import java.lang.management.ManagementFactory;
 import java.net.URI;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -91,6 +77,8 @@ import java.util.concurrent.TimeoutException;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
+ * Routes Minecraft lifecycle events and chat between the game and DMCC.
+ *
  * @author Xujiayao
  */
 public final class MinecraftEventHandler {
@@ -114,7 +102,8 @@ public final class MinecraftEventHandler {
 	private static final long COMMAND_RESPONSE_POLL_INTERVAL_MILLIS = 100L;
 	private static final int COMMAND_RESPONSE_MAX_POLLS = 49;
 
-	private static MinecraftServer serverInstance;
+	private static volatile MinecraftServer serverInstance;
+	private static MinecraftServerInfo serverInfo;
 	private static MinecraftServer opsServerCache;
 	private static RegistryOps<JsonElement> opsCache;
 
@@ -153,62 +142,22 @@ public final class MinecraftEventHandler {
 		EventManager.register(MinecraftEvents.ServerStarted.class, event -> {
 			serverInstance = event.minecraftServer();
 
-			StatsCommand.setProvider(new StatsCommand.StatsProvider() {
-				@Override
-				public void saveAll() {
-					event.minecraftServer().getPlayerList().saveAll();
-				}
-
-				@Override
-				public Path getStatsDirectory() {
-					return event.minecraftServer().getWorldPath(LevelResource.PLAYER_STATS_DIR);
-				}
-
-				@Override
-				public String getPlayerName(UUID uuid) {
-					return event.minecraftServer().services().nameToIdCache()
-							.get(uuid)
-							.map(NameAndId::name)
-							.orElse(null);
-				}
-
-				@Override
-				public List<String> getStatTypes() {
-					List<String> types = new ArrayList<>();
-					for (Identifier loc : BuiltInRegistries.STAT_TYPE.keySet()) {
-						types.add(loc.toString());
-					}
-					return types;
-				}
-
-				@Override
-				public List<String> getStatNames(String typeStr) {
-					List<String> stats = new ArrayList<>();
-					try {
-						Identifier typeLoc = Identifier.parse(StatsCommand.normalizeMinecraftNamespace(typeStr));
-						Optional<Holder.Reference<StatType<?>>> optional = BuiltInRegistries.STAT_TYPE.get(typeLoc);
-						if (optional.isPresent()) {
-							for (Identifier loc : optional.get().value().getRegistry().keySet()) {
-								stats.add(loc.toString());
-							}
-						}
-					} catch (Exception ignored) {
-					}
-					return stats;
-				}
-			});
-
 			Map<String, String> placeholders = Map.of();
 			NetworkManager.sendPacketToServer(new MinecraftEventPacket(MinecraftEventPacket.MessageType.SERVER_STARTED, placeholders));
 
 			// Must run after the SERVER_STARTED packet above
+			serverInfo = new MinecraftServerInfo(serverInstance);
+			serverInfo.start();
+
 			TranslationManager.setServer(event.minecraftServer());
 			TranslationManager.init();
-
-			NetworkManager.registerInfoSupplier(() -> buildInfoResponse(event.minecraftServer()));
 		});
 
 		EventManager.register(MinecraftEvents.ServerStopping.class, _ -> {
+			if (serverInfo != null) {
+				serverInfo.close();
+				serverInfo = null;
+			}
 			Map<String, String> placeholders = Map.of();
 			NetworkManager.sendPacketToServer(new MinecraftEventPacket(MinecraftEventPacket.MessageType.SERVER_STOPPING, placeholders));
 		});
@@ -966,49 +915,6 @@ public final class MinecraftEventHandler {
 		}
 
 		player.sendSystemMessage(buildNotLinkedMessage(code));
-	}
-
-	private static ResponsePacket buildInfoResponse(MinecraftServer server) {
-		String serverName = "single_server".equals(ModeManager.getMode()) ? "Internal" : ConfigManager.getString("multi_server.server_name");
-		String minecraftVersion = EnvironmentUtils.getMinecraftVersion();
-
-		Map<String, Integer> playersAndLatencies = new HashMap<>();
-		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-			playersAndLatencies.put(player.getDisplayName().getString(), player.connection.latency());
-		}
-
-		int onlinePlayers = playersAndLatencies.size();
-		int maxPlayers = server.getPlayerList().getMaxPlayers();
-
-		int playersEverJoined = StatsCommand.countStatResultEntries("minecraft:custom", "minecraft:play_time");
-
-		double mspt = ((double) server.getAverageTickTimeNanos()) / TimeUtil.NANOSECONDS_PER_MILLISECOND;
-		ServerTickRateManager manager = server.tickRateManager();
-		// The 1.0 MSPT lower bound keeps the division finite when the tick-rate manager reports a
-		// zero milliseconds-per-tick during sprinting before any tick was measured (previously
-		// +Infinity); any positive value is unchanged.
-		double tps = 1000.0D / Math.max(manager.isSprinting() ? 0.0 : manager.millisecondsPerTick(), Math.max(1.0D, mspt));
-		if (manager.isFrozen()) {
-			tps = 0;
-		}
-
-		long uptimeSeconds = TimeUnit.MILLISECONDS.toSeconds(ManagementFactory.getRuntimeMXBean().getUptime());
-
-		Runtime runtime = Runtime.getRuntime();
-		return new ResponsePacket(
-				serverName,
-				-1,
-				minecraftVersion,
-				onlinePlayers,
-				maxPlayers,
-				playersAndLatencies,
-				playersEverJoined,
-				tps,
-				mspt,
-				uptimeSeconds,
-				runtime.totalMemory(),
-				runtime.freeMemory()
-		);
 	}
 
 	/**

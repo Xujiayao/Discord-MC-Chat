@@ -5,6 +5,8 @@ import com.xujiayao.discord_mc_chat.commands.CommandSender;
 import com.xujiayao.discord_mc_chat.config.I18nManager;
 import com.xujiayao.discord_mc_chat.utils.JsonUtils;
 
+import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -12,10 +14,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.Stream;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.ObjIntConsumer;
 
 /**
- * Stats command implementation.
+ * Combines saved statistics with the current values of online players.
  *
  * @author Xujiayao
  */
@@ -23,11 +27,6 @@ public final class StatsCommand implements Command {
 
 	private static volatile StatsProvider provider;
 
-	/**
-	 * Gets the currently registered stats provider.
-	 *
-	 * @return Current stats provider, or {@code null} when Minecraft is not ready.
-	 */
 	public static StatsProvider getProvider() {
 		return provider;
 	}
@@ -36,12 +35,6 @@ public final class StatsCommand implements Command {
 		StatsCommand.provider = provider;
 	}
 
-	/**
-	 * Adds the default Minecraft namespace when the identifier has no colon.
-	 *
-	 * @param value Identifier value entered by the user.
-	 * @return Canonical Minecraft namespaced identifier, or the original value when empty/null or already namespaced.
-	 */
 	public static String normalizeMinecraftNamespace(String value) {
 		if (value == null || value.isBlank() || value.contains(":")) {
 			return value;
@@ -50,34 +43,9 @@ public final class StatsCommand implements Command {
 		return "minecraft:" + value;
 	}
 
-	/**
-	 * Counts how many player stats files contain a value for the given stat.
-	 *
-	 * @param type Stat category/type.
-	 * @param stat Stat name.
-	 * @return Number of matching player entries.
-	 */
-	public static int countStatResultEntries(String type, String stat) {
-		if (provider == null) {
-			return 0;
-		}
-
-		try {
-			provider.saveAll();
-		} catch (Exception ignored) {
-			return 0;
-		}
-
-		Path statsDir = provider.getStatsDirectory();
-		if (statsDir == null || !Files.exists(statsDir) || !Files.isDirectory(statsDir)) {
-			return 0;
-		}
-
-		try {
-			return loadStatValues(statsDir, normalizeMinecraftNamespace(type), normalizeMinecraftNamespace(stat)).size();
-		} catch (Exception ignored) {
-			return 0;
-		}
+	/** Count persisted play-time records on the background scanner. */
+	public static int countPlayersEverJoined(Path directory) throws IOException {
+		return scan(directory, "minecraft:custom", "minecraft:play_time", (_, _) -> {});
 	}
 
 	@Override
@@ -100,36 +68,31 @@ public final class StatsCommand implements Command {
 
 	@Override
 	public void execute(CommandSender sender, String... args) {
-		if (provider == null) {
+		StatsProvider source = provider;
+		if (source == null) {
 			sender.reply(I18nManager.getDmccTranslation("commands.stats.server_not_ready"));
 			return;
 		}
 
-		provider.saveAll(); // Ensure data is written to disk
-
 		String type = normalizeMinecraftNamespace(args[0]);
 		String stat = normalizeMinecraftNamespace(args[1]);
-
-		Path statsDir = provider.getStatsDirectory();
-
-		if (statsDir == null || !Files.exists(statsDir) || !Files.isDirectory(statsDir)) {
-			sender.reply(I18nManager.getDmccTranslation("commands.stats.dir_not_found"));
-			return;
-		}
-
-		Map<String, Integer> leaderboard = new HashMap<>();
+		Path statsDir = source.getStatsDirectory();
+		List<Score> leaderboard = new ArrayList<>();
 
 		try {
-			for (StatValue statValue : loadStatValues(statsDir, type, stat)) {
-				try {
-					String name = provider.getPlayerName(statValue.uuid());
-					if (name == null || name.isBlank()) {
-						name = statValue.uuidStr();
-					}
-					leaderboard.put(name, statValue.value());
-				} catch (Exception ignored) {
-				}
+			// CommandManager invokes this on its worker. Only the online snapshot needs a tick.
+			var online = source.onlineValues(type, stat).get(1, TimeUnit.SECONDS);
+			if (!Files.isDirectory(statsDir) && online.isEmpty()) {
+				sender.reply(I18nManager.getDmccTranslation("commands.stats.dir_not_found"));
+				return;
 			}
+			values(statsDir, type, stat, online).forEach((uuid, value) -> {
+				String name = source.getPlayerName(uuid);
+				leaderboard.add(new Score(name == null || name.isBlank() ? uuid.toString() : name, value));
+			});
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return;
 		} catch (Exception e) {
 			sender.reply(I18nManager.getDmccTranslation("commands.stats.read_failed", e.getMessage()));
 			return;
@@ -140,11 +103,8 @@ public final class StatsCommand implements Command {
 			return;
 		}
 
-		List<Map.Entry<String, Integer>> sorted = new ArrayList<>(leaderboard.entrySet());
-		sorted.sort((e1, e2) -> e2.getValue().compareTo(e1.getValue()));
-
-		// sorted is never empty here - an empty leaderboard returned above - so the top entry is always present.
-		int maxWidth = Math.max(4, String.valueOf(sorted.getFirst().getValue()).length());
+		leaderboard.sort((a, b) -> Integer.compare(b.value(), a.value()));
+		int maxWidth = Math.max(4, String.valueOf(leaderboard.getFirst().value()).length());
 
 		String format = "%-" + maxWidth + "d %s";
 
@@ -155,10 +115,10 @@ public final class StatsCommand implements Command {
 				.append(I18nManager.getDmccTranslation("commands.stats.args_desc.type")).append(colon).append(type).append("\n")
 				.append(I18nManager.getDmccTranslation("commands.stats.args_desc.stat")).append(colon).append(stat).append("\n\n");
 
-		for (int i = 0; i < sorted.size(); i++) {
-			Map.Entry<String, Integer> entry = sorted.get(i);
-			sb.append(String.format(format, entry.getValue(), entry.getKey()));
-			if (i < sorted.size() - 1) {
+		for (int i = 0; i < leaderboard.size(); i++) {
+			Score entry = leaderboard.get(i);
+			sb.append(String.format(format, entry.value(), entry.name()));
+			if (i < leaderboard.size() - 1) {
 				sb.append("\n");
 			}
 		}
@@ -166,86 +126,53 @@ public final class StatsCommand implements Command {
 		sender.reply(sb.toString());
 	}
 
-	/**
-	 * Scans the stats directory and returns every player entry holding a positive value for the requested stat.
-	 * Files that cannot be read, and file names that are not valid UUIDs, are skipped.
-	 *
-	 * @param statsDir Player stats directory.
-	 * @param type     Namespaced stat category/type.
-	 * @param stat     Namespaced stat name.
-	 * @return The matching entries, or an empty list when none match.
-	 * @throws Exception When the stats directory cannot be listed.
-	 */
-	private static List<StatValue> loadStatValues(Path statsDir, String type, String stat) throws Exception {
-		List<StatValue> values = new ArrayList<>();
+	static Map<UUID, Integer> values(Path directory, String type, String stat, Map<UUID, Integer> online) throws IOException {
+		Map<UUID, Integer> scores = new HashMap<>();
+		if (Files.isDirectory(directory)) scan(directory, type, stat, scores::put);
+		online.forEach((id, score) -> {
+			if (score > 0) scores.put(id, score);
+			else scores.remove(id);
+		});
+		return scores;
+	}
 
-		try (Stream<Path> stream = Files.list(statsDir)) {
-			for (Path p : stream.filter(Files::isRegularFile)
-					.filter(path -> path.getFileName().toString().endsWith(".json"))
-					.toList()) {
-				String fileName = p.getFileName().toString();
-				String uuidStr = fileName.substring(0, fileName.length() - 5);
+	private static int scan(Path directory, String type, String stat, ObjIntConsumer<UUID> accept) throws IOException {
+		int count = 0;
+		try (var files = Files.newDirectoryStream(directory, "*.json")) {
+			for (Path file : files) {
+				if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
+				if (!Files.isRegularFile(file)) continue;
+				String name = file.getFileName().toString();
+				UUID id;
 				try {
-					UUID uuid = UUID.fromString(uuidStr);
-					int value = JsonUtils.getStat(p, type, stat);
-					if (value > 0) {
-						values.add(new StatValue(uuid, uuidStr, value));
-					}
-				} catch (Exception ignored) {
+					id = UUID.fromString(name.substring(0, name.length() - 5));
+				} catch (IllegalArgumentException ignored) {
+					continue;
 				}
+				int value = JsonUtils.getStat(file, type, stat);
+				if (value <= 0) continue;
+				accept.accept(id, value);
+				count++;
 			}
 		}
-
-		return values;
+		return count;
 	}
 
-	/**
-	 * A scanned stats entry: the player UUID, its raw file name form, and the stat value.
-	 *
-	 * @param uuid    Player UUID parsed from the file name.
-	 * @param uuidStr UUID as written in the file name, used as a fallback display name.
-	 * @param value   Stat value stored in the file.
-	 */
-	private record StatValue(UUID uuid, String uuidStr, int value) {
-	}
+	/** A leaderboard row. Different UUIDs may have the same name. */
+	private record Score(String name, int value) {}
 
-	/**
-	 * Abstraction for reading Minecraft statistics from runtime/storage.
-	 */
+	/** Provides registry metadata and live values from the current game server. */
 	public interface StatsProvider {
-		/**
-		 * Flushes in-memory stats to disk before reading.
-		 */
-		void saveAll();
+		/** Include zeroes to override old values on disk after a reset. */
+		CompletableFuture<Map<UUID, Integer>> onlineValues(String type, String stat);
 
-		/**
-		 * Gets the stats directory path.
-		 *
-		 * @return Stats directory path.
-		 */
 		Path getStatsDirectory();
 
-		/**
-		 * Resolves a player name from UUID.
-		 *
-		 * @param uuid Player UUID.
-		 * @return Player name, or {@code null} if unknown.
-		 */
+		/** Returns null on a cache miss. */
 		String getPlayerName(UUID uuid);
 
-		/**
-		 * Gets available stat categories/types.
-		 *
-		 * @return Available stat type identifiers.
-		 */
 		List<String> getStatTypes();
 
-		/**
-		 * Gets available stat names for a category/type.
-		 *
-		 * @param type Stat category/type.
-		 * @return Available stat names within the category.
-		 */
 		List<String> getStatNames(String type);
 	}
 }
