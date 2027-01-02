@@ -47,8 +47,8 @@ final class BoundedCache<K, V> {
 		if (get(key) == null) put(key, value);
 	}
 
-	synchronized void remove(K key) {
-		entries.remove(key);
+	synchronized void remove(K key, V expected) {
+		if (get(key) == expected) entries.remove(key);
 	}
 
 	synchronized void clear() {

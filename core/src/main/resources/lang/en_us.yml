@@ -212,6 +212,7 @@ discord:
     channel_cannot_talk: "Cannot send messages in Discord text channel: \"{}\""
     insufficient_permission: "Discord bot has insufficient permissions in channel {}: \"{}\""
     broadcast_failed: "Failed to broadcast message to Discord channel. Reason: {}"
+    delivery_busy: "Discord delivery queue full (limit: {}); skipped this event."
     invalid_console_filter_regex: "Invalid console forwarding filter regex: {}"
   nickname_sync:
     template_invalid: "account_linking.nickname_sync.template is invalid; Discord member nickname sync was skipped."

@@ -211,6 +211,7 @@ discord:
     channel_cannot_talk: "无法在 Discord 文字频道中发送消息：\"{}\""
     insufficient_permission: "Discord 机器人在频道 {} 中权限不足：\"{}\""
     broadcast_failed: "无法将消息广播到 Discord 频道。原因：{}"
+    delivery_busy: "Discord 待发送队列已满（上限 {} 项），本次事件已跳过。"
     invalid_console_filter_regex: "无效的控制台转发过滤器正则表达式：{}"
   nickname_sync:
     template_invalid: "account_linking.nickname_sync.template 无效，已跳过 Discord 成员昵称同步。"

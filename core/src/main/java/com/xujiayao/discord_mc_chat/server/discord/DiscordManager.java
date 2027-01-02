@@ -12,10 +12,8 @@ import com.xujiayao.discord_mc_chat.utils.StringUtils;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
 import net.dv8tion.jda.api.entities.Member;
-import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.Role;
 import net.dv8tion.jda.api.entities.User;
-import net.dv8tion.jda.api.entities.Webhook;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.entities.emoji.RichCustomEmoji;
 import net.dv8tion.jda.api.exceptions.InsufficientPermissionException;
@@ -24,9 +22,7 @@ import net.dv8tion.jda.api.interactions.commands.OptionType;
 import net.dv8tion.jda.api.interactions.commands.build.CommandData;
 import net.dv8tion.jda.api.interactions.commands.build.Commands;
 import net.dv8tion.jda.api.requests.GatewayIntent;
-import net.dv8tion.jda.api.requests.RestAction;
 import net.dv8tion.jda.api.utils.ChunkingFilter;
-import net.dv8tion.jda.api.utils.FileUpload;
 import net.dv8tion.jda.api.utils.MarkdownSanitizer;
 import net.dv8tion.jda.api.utils.MemberCachePolicy;
 import tools.jackson.databind.JsonNode;
@@ -40,12 +36,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
@@ -61,31 +58,15 @@ public final class DiscordManager {
 	private static final int CONSOLE_FORWARDING_CHUNK_LIMIT = 1800;
 	private static final int CONSOLE_FORWARDING_INLINE_LIMIT = 1200;
 
-	/**
-	 * Webhook identity used for the Standalone DMCC console channel (its own console has no client name).
-	 */
 	public static final String STANDALONE_CONSOLE_NAME = "DMCC";
-
-	/**
-	 * Set when a send to the Standalone console channel fails, so the tailer can stop instead of feeding its
-	 * own failure logs back into the channel.
-	 */
-	private static final AtomicBoolean STANDALONE_CONSOLE_SEND_FAILED = new AtomicBoolean(false);
+	private static volatile DiscordDelivery delivery = new DiscordDelivery(null);
 	private static final long PLAYER_COMMAND_RATE_LIMIT_WINDOW_NANOS = Duration.ofSeconds(10).toNanos();
 	private static final int PLAYER_COMMAND_RATE_LIMIT_MAX_MESSAGES = 10;
 	private static final Object PLAYER_COMMAND_RATE_LIMIT_LOCK = new Object();
 	private static final Deque<Long> PLAYER_COMMAND_RATE_LIMIT_TIMESTAMPS = new ArrayDeque<>();
 
 	private static volatile DiscordEntities entities = new DiscordEntities();
-	private static final int WEBHOOK_CACHE_CAPACITY = 128;
-	private static final Duration WEBHOOK_CACHE_TTL = Duration.ofMinutes(5);
-	private static final int CONSOLE_FILTER_PATTERN_CACHE_CAPACITY = 256;
-	// Capacity 128 (LRU), TTL 5 min: one webhook lookup per channel instead of a retrieveWebhooks() per message;
-	// an entry is also dropped when a send with it fails, so a webhook deleted on Discord's side is rebuilt next message.
-	private static final BoundedCache<String, Webhook> WEBHOOK_CACHE = new BoundedCache<>(WEBHOOK_CACHE_CAPACITY, WEBHOOK_CACHE_TTL);
-	// Capacity 256 (LRU), no TTL: keys are the configured regex strings themselves, and only successfully compiled
-	// patterns are stored, so the per-line "invalid regex" warning is unchanged.
-	private static final BoundedCache<String, Pattern> CONSOLE_FILTER_PATTERNS = new BoundedCache<>(CONSOLE_FILTER_PATTERN_CACHE_CAPACITY, null);
+	private static final BoundedCache<String, Pattern> CONSOLE_FILTER_PATTERNS = new BoundedCache<>(256, null);
 	private static final Set<String> CONSOLE_FORWARDING_DISABLED_CLIENTS = ConcurrentHashMap.newKeySet();
 	private static final Pattern EMOJI_ALIAS_PATTERN = Pattern.compile("(:[^:]+:)");
 	private static volatile JDA jda;
@@ -96,7 +77,6 @@ public final class DiscordManager {
 	}
 
 	public static boolean init() {
-		// Caches may still hold entities and webhooks of a previous JDA instance.
 		clearCaches();
 
 		String token = ConfigManager.getString("discord.bot.token");
@@ -105,7 +85,6 @@ public final class DiscordManager {
 			return false;
 		}
 
-		// Use a custom executor with our special ThreadFactory to ensure ClassLoader is correct
 		try (ExecutorService executor = Executors.newCachedThreadPool(ExecutorServiceUtils.newThreadFactory("DMCC-DiscordInit"))) {
 			try {
 				CompletableFuture<Void> readyFuture = CompletableFuture.runAsync(() -> {
@@ -123,19 +102,16 @@ public final class DiscordManager {
 								.setCallbackPool(callbackExecutor, true)
 								.addEventListeners(new DiscordEventHandler());
 
-						// Nickname sync needs every member of every guild. MemberCachePolicy.ALL alone does not
-						// make JDA request member chunks, so the chunking filter has to be enabled explicitly;
-						// it is only paid for when the feature is actually used.
+						// Full nickname reconciliation requires member chunks even with MemberCachePolicy.ALL.
 						if (ConfigManager.getBoolean("account_linking.nickname_sync.enable", false)) {
 							builder.setChunkingFilter(ChunkingFilter.ALL);
 						}
 
 						jda = builder.build();
-
 						jda.awaitReady();
 					} catch (InterruptedException e) {
 						Thread.currentThread().interrupt();
-						LOGGER.error(I18nManager.getDmccTranslation("discord.manager.init_interrupted"), e);
+						throw new CompletionException(e);
 					} catch (RuntimeException e) {
 						// If build() fails before JDA takes ownership of executors, shut them down to avoid leaks
 						eventExecutor.shutdownNow();
@@ -156,13 +132,13 @@ public final class DiscordManager {
 				LOGGER.info(I18nManager.getDmccTranslation("discord.manager.ready", jda.getSelfUser().getAsTag()));
 			} catch (Exception e) {
 				LOGGER.error(I18nManager.getDmccTranslation("discord.manager.init_interrupted"), e);
+				return false;
 			}
 
 			if (jda == null || jda.getStatus() != JDA.Status.CONNECTED) {
-				// Don't forget to shut down the temporary executor
-				executor.shutdown();
 				return false;
 			}
+			delivery = new DiscordDelivery(jda);
 
 			try {
 				List<CommandData> commands = new ArrayList<>();
@@ -192,8 +168,6 @@ public final class DiscordManager {
 							.addOption(OptionType.STRING, "player", I18nManager.getDmccTranslation("commands.whitelist.args_desc.player"), true));
 				}
 
-				// Account linking commands (available in both standalone and single_server modes)
-				// The code is optional: an omitted code reports the linking status of the caller
 				commands.add(Commands.slash("link", I18nManager.getDmccTranslation("commands.link.description"))
 						.addOption(OptionType.STRING, "code", I18nManager.getDmccTranslation("commands.link.args_desc.code"), false));
 				commands.add(Commands.slash("unlink", I18nManager.getDmccTranslation("commands.unlink.description")));
@@ -211,9 +185,6 @@ public final class DiscordManager {
 
 				LOGGER.info(I18nManager.getDmccTranslation("discord.manager.commands_success"));
 
-				// Starts the periodic reconciliation and reverts the nicknames that were changed while
-				// DMCC was offline; the linked accounts are guaranteed to be loaded by now, so an empty
-				// link list really means "unlinked".
 				NicknameSyncManager.start();
 				NicknameSyncManager.sweepAll();
 				playerChat = resolvePlayerChat(jda, ConfigManager.getString("discord.chat_channel", ""));
@@ -227,20 +198,20 @@ public final class DiscordManager {
 	}
 
 	public static DiscordStatusInfo getStatusInfo() {
-		if (jda == null) {
-			return null;
-		}
+		JDA api = jda;
+		if (api == null) return null;
 
 		long restPing = -1;
 		try {
-			restPing = jda.getRestPing().complete();
-		} catch (Exception ignored) {
+			restPing = api.getRestPing().complete();
+		} catch (RuntimeException ignored) {
+			// Gateway metrics are still useful during a REST outage.
 		}
-
+		if (api != jda) return null;
 		return new DiscordStatusInfo(
-				jda.getStatus().toString(),
-				jda.getSelfUser().getAsTag(),
-				jda.getGatewayPing(),
+				api.getStatus().toString(),
+				api.getSelfUser().getAsTag(),
+				api.getGatewayPing(),
 				restPing
 		);
 	}
@@ -383,7 +354,8 @@ public final class DiscordManager {
 		if ("player.command".equals(channelNode) && !tryAcquirePlayerCommandRateLimitPermit()) {
 			return;
 		}
-		sendUserMessage(clientName, channel, placeholders);
+		var values = new HashMap<>(placeholders);
+		delivery.enqueue(() -> sendUserMessage(clientName, channel, values));
 	}
 
 	private static void sendUserMessage(String clientName, TextChannel channel, Map<String, String> placeholders) {
@@ -421,7 +393,7 @@ public final class DiscordManager {
 				content = MessageTemplateRenderer.expand(contentTemplate, placeholders);
 
 				String avatarUrl = resolveWebhookAvatarUrl(clientName, placeholders);
-				sendWebhookMessage(channel, username, avatarUrl, content);
+				delivery.webhook(channel, username, avatarUrl, content);
 			} else {
 				sendToChannelOrWebhook(channel, clientName, content);
 			}
@@ -435,7 +407,7 @@ public final class DiscordManager {
 	 */
 	private static void sendToChannelOrWebhook(TextChannel channel, String clientName, String content) {
 		if (ModeManager.getMode() == Mode.STANDALONE) {
-			sendWebhookMessage(channel, clientName, getClientAvatarUrl(clientName), content);
+			delivery.webhook(channel, clientName, getClientAvatarUrl(clientName), content);
 		} else {
 			// This destination was already resolved. Reinterpreting its ID as a name can redirect a chat line.
 			sendBotMessage(channel, content);
@@ -469,23 +441,15 @@ public final class DiscordManager {
 			return;
 		}
 
-		try {
+		delivery.enqueue(() -> {
 			boolean standaloneMode = ModeManager.getMode() == Mode.STANDALONE;
-			// A single-character pattern takes String.split's fast path (no Pattern compile) and keeps
-			// the exact same trailing-empty-string behaviour as the regex "\\n" did.
 			for (String line : message.split("\n")) {
 				String sanitized = sanitizeLineForLogging(line);
-				if (standaloneMode) {
-					LOGGER.info(StringUtils.format("[{}] {}"), clientName, sanitized);
-				} else {
-					LOGGER.info(sanitized);
-				}
+				if (standaloneMode) LOGGER.info("[{}] {}", clientName, sanitized);
+				else LOGGER.info(sanitized);
 			}
-
 			sendToChannelOrWebhook(channel, clientName, message);
-		} catch (Exception e) {
-			LOGGER.error(I18nManager.getDmccTranslation("discord.manager.broadcast_failed", e.getLocalizedMessage()), e);
-		}
+		});
 	}
 
 	public static void sendConsoleForwardedBatchMessage(String clientName, List<String> lines) {
@@ -497,7 +461,7 @@ public final class DiscordManager {
 		}
 
 		String channelIdentifier = resolveConsoleChannel(clientName);
-		if (channelIdentifier == null || channelIdentifier.isBlank()) {
+		if (channelIdentifier.isBlank()) {
 			return;
 		}
 
@@ -507,24 +471,8 @@ public final class DiscordManager {
 			return;
 		}
 
-		StringBuilder batch = new StringBuilder();
-		for (String rawLine : lines) {
-			for (String line : formatConsoleLinePartsForDiscord(rawLine)) {
-				if (!batch.isEmpty() && batch.length() + line.length() + 1 > CONSOLE_FORWARDING_CHUNK_LIMIT) {
-					sendConsoleChunk(channel, channelIdentifier, clientName, batch.toString());
-					batch.setLength(0);
-				}
-
-				if (!batch.isEmpty()) {
-					batch.append("\n");
-				}
-				batch.append(line);
-			}
-		}
-
-		if (!batch.isEmpty()) {
-			sendConsoleChunk(channel, channelIdentifier, clientName, batch.toString());
-		}
+		var batch = new ArrayList<>(lines);
+		delivery.enqueue(() -> forEachConsoleChunk(batch, chunk -> sendToChannelOrWebhook(channel, clientName, chunk)));
 	}
 
 	public static void sendConsoleForwardingStatusMessage(String clientName, boolean started) {
@@ -539,7 +487,7 @@ public final class DiscordManager {
 		}
 
 		String channelIdentifier = resolveConsoleChannel(clientName);
-		if (channelIdentifier == null || channelIdentifier.isBlank()) {
+		if (channelIdentifier.isBlank()) {
 			return;
 		}
 
@@ -554,17 +502,13 @@ public final class DiscordManager {
 			return;
 		}
 
-		try {
+		delivery.enqueue(() -> {
 			if (ModeManager.getMode() == Mode.STANDALONE) {
-				sendWebhookMessageSync(channel, clientName, getClientAvatarUrl(clientName), message);
+				delivery.webhookSync(channel, clientName, getClientAvatarUrl(clientName), message);
 			} else {
-				sendBotMessageSync(channelIdentifier, message);
+				delivery.bot(channel, message, true);
 			}
-		} catch (RejectedExecutionException ignored) {
-			// JDA may reject tasks during shutdown races; ignore to avoid noisy stack traces.
-		} catch (Exception e) {
-			LOGGER.error(I18nManager.getDmccTranslation("discord.manager.broadcast_failed", e.getLocalizedMessage()), e);
-		}
+		});
 	}
 
 	/**
@@ -602,7 +546,7 @@ public final class DiscordManager {
 		}
 
 		String configured = ConfigManager.getString("console_forwarding.channel", "");
-		if (configured == null || configured.isBlank()) {
+		if (configured.isBlank()) {
 			LOGGER.error(I18nManager.getDmccTranslation("discord.manager.channel_identifier_missing", "console_forwarding.channel"));
 			return null;
 		}
@@ -678,10 +622,6 @@ public final class DiscordManager {
 		return output;
 	}
 
-	/**
-	 * Returns the compiled form of a {@code console_forwarding.filter_regex} entry, compiling each distinct regex once
-	 * instead of once per console line. Invalid patterns are deliberately not cached, keeping the old per-line warning.
-	 */
 	private static Pattern consoleFilterPattern(String regex) {
 		Pattern pattern = CONSOLE_FILTER_PATTERNS.get(regex);
 		if (pattern == null) {
@@ -710,21 +650,6 @@ public final class DiscordManager {
 		return result;
 	}
 
-	private static void sendConsoleChunk(TextChannel channel, String channelIdentifier, String clientName, String chunk) {
-		if (chunk == null || chunk.isBlank()) {
-			return;
-		}
-		try {
-			if (ModeManager.getMode() == Mode.STANDALONE) {
-				sendWebhookMessage(channel, clientName, getClientAvatarUrl(clientName), chunk);
-			} else {
-				sendBotMessage(channelIdentifier, chunk);
-			}
-		} catch (Exception e) {
-			LOGGER.error(I18nManager.getDmccTranslation("discord.manager.broadcast_failed", e.getLocalizedMessage()), e);
-		}
-	}
-
 	/**
 	 * Sends Standalone DMCC's own console lines to console_forwarding.channel_for_standalone.
 	 *
@@ -736,7 +661,7 @@ public final class DiscordManager {
 		}
 
 		String channelIdentifier = ConfigManager.getString("console_forwarding.channel_for_standalone", "");
-		if (channelIdentifier == null || channelIdentifier.isBlank()) {
+		if (channelIdentifier.isBlank()) {
 			return true;
 		}
 
@@ -745,11 +670,18 @@ public final class DiscordManager {
 			return false;
 		}
 
+		DiscordDelivery sender = delivery;
+		String avatar = getClientAvatarUrl(STANDALONE_CONSOLE_NAME);
+		forEachConsoleChunk(lines, chunk -> sender.console(channel, STANDALONE_CONSOLE_NAME, avatar, chunk));
+		return !sender.consoleFailed();
+	}
+
+	private static void forEachConsoleChunk(List<String> lines, Consumer<String> send) {
 		StringBuilder batch = new StringBuilder();
 		for (String rawLine : lines) {
 			for (String line : formatConsoleLinePartsForDiscord(rawLine)) {
 				if (!batch.isEmpty() && batch.length() + line.length() + 1 > CONSOLE_FORWARDING_CHUNK_LIMIT) {
-					sendStandaloneConsoleChunk(channel, batch.toString());
+					send.accept(batch.toString());
 					batch.setLength(0);
 				}
 				if (!batch.isEmpty()) {
@@ -760,33 +692,12 @@ public final class DiscordManager {
 		}
 
 		if (!batch.isEmpty()) {
-			sendStandaloneConsoleChunk(channel, batch.toString());
-		}
-
-		return !STANDALONE_CONSOLE_SEND_FAILED.get();
-	}
-
-	private static void sendStandaloneConsoleChunk(TextChannel channel, String chunk) {
-		try {
-			Webhook webhook = getOrCreateWebhook(channel);
-			webhook.sendMessage(chunk)
-					.setUsername(STANDALONE_CONSOLE_NAME)
-					.setAvatarUrl(getClientAvatarUrl(STANDALONE_CONSOLE_NAME))
-					.setAllowedMentions(getAllowedMentions())
-					.queue(null, failure -> {
-						WEBHOOK_CACHE.remove(channel.getId());
-						STANDALONE_CONSOLE_SEND_FAILED.set(true);
-					});
-		} catch (Exception e) {
-			STANDALONE_CONSOLE_SEND_FAILED.set(true);
+			send.accept(batch.toString());
 		}
 	}
 
-	/**
-	 * @return whether the last Standalone console batch failed to send
-	 */
 	public static boolean hasStandaloneConsoleSendFailed() {
-		return STANDALONE_CONSOLE_SEND_FAILED.get();
+		return delivery.consoleFailed();
 	}
 
 	/**
@@ -800,12 +711,8 @@ public final class DiscordManager {
 			return true;
 		}
 
-		if (started) {
-			STANDALONE_CONSOLE_SEND_FAILED.set(false);
-		}
-
 		String channelIdentifier = ConfigManager.getString("console_forwarding.channel_for_standalone", "");
-		if (channelIdentifier == null || channelIdentifier.isBlank()) {
+		if (channelIdentifier.isBlank()) {
 			return true;
 		}
 
@@ -824,7 +731,7 @@ public final class DiscordManager {
 		}
 
 		try {
-			sendWebhookMessageSync(channel, STANDALONE_CONSOLE_NAME, getClientAvatarUrl(STANDALONE_CONSOLE_NAME), message);
+			delivery.webhookSync(channel, STANDALONE_CONSOLE_NAME, getClientAvatarUrl(STANDALONE_CONSOLE_NAME), message);
 			return true;
 		} catch (RejectedExecutionException ignored) {
 			return false;
@@ -842,7 +749,7 @@ public final class DiscordManager {
 			return false;
 		}
 		String configured = ConfigManager.getString("console_forwarding.channel_for_standalone", "");
-		return configured != null && !configured.isBlank() && matchesChannelIdentifier(configured, channelId, channelName);
+		return matchesChannelIdentifier(configured, channelId, channelName);
 	}
 
 	private static String sanitizeLineForLogging(String line) {
@@ -879,11 +786,7 @@ public final class DiscordManager {
 	}
 
 	private static void sendBotMessage(TextChannel channel, String content) {
-		if (channel != null) {
-			channel.sendMessage(content)
-					.setAllowedMentions(getAllowedMentions())
-					.queue();
-		}
+		delivery.bot(channel, content, false);
 	}
 
 	public static void sendUpdateMessage(String content) {
@@ -891,114 +794,6 @@ public final class DiscordManager {
 		TextChannel channel = eventChannel(primary);
 		if (channel == null && !CHAT_CHANNEL.equals(primary)) channel = eventChannel(CHAT_CHANNEL);
 		sendBotMessage(channel, content);
-	}
-
-	private static void sendBotMessageSync(String channelIdentifier, String content) {
-		TextChannel channel = getTextChannel(channelIdentifier);
-		if (channel != null) {
-			channel.sendMessage(content)
-					.setAllowedMentions(getAllowedMentions())
-					.complete();
-		}
-	}
-
-	private static void sendWebhookMessage(TextChannel channel, String username, String avatarUrl, String content) {
-		Webhook webhook = getOrCreateWebhook(channel);
-
-		webhook.sendMessage(content)
-				.setUsername(username)
-				.setAvatarUrl(avatarUrl)
-				.setAllowedMentions(getAllowedMentions())
-				.queue(null, failure -> handleWebhookSendFailure(channel, failure));
-	}
-
-	private static void sendWebhookMessageSync(TextChannel channel, String username, String avatarUrl, String content) {
-		Webhook webhook = getOrCreateWebhook(channel);
-
-		try {
-			webhook.sendMessage(content)
-					.setUsername(username)
-					.setAvatarUrl(avatarUrl)
-					.setAllowedMentions(getAllowedMentions())
-					.complete();
-		} catch (RuntimeException e) {
-			// Drop the cached webhook before rethrowing, so the caller's error handling stays unchanged.
-			WEBHOOK_CACHE.remove(channel.getId());
-			throw e;
-		}
-	}
-
-	private static void sendWebhookMessageWithFile(TextChannel channel, String username, String avatarUrl,
-	                                               String content, byte[] fileData, String fileName) {
-		Webhook webhook = getOrCreateWebhook(channel);
-
-		List<Message.MentionType> allowedMentions = getAllowedMentions();
-
-		webhook.sendMessage(content)
-				.setUsername(username)
-				.setAvatarUrl(avatarUrl)
-				.setAllowedMentions(allowedMentions)
-				.addFiles(FileUpload.fromData(fileData, fileName))
-				.queue(null, failure -> handleWebhookSendFailure(channel, failure));
-	}
-
-	/**
-	 * Resolves the DMCC webhook of the channel, creating it when it does not exist yet; the result is cached per
-	 * channel ID, so a send no longer performs a full {@code retrieveWebhooks()} REST call. On lookup/creation failure
-	 * the entry is dropped and the failure rethrown, exactly as the callers handled before.
-	 */
-	private static Webhook getOrCreateWebhook(TextChannel channel) {
-		String channelId = channel.getId();
-
-		Webhook cached = WEBHOOK_CACHE.get(channelId);
-		if (cached != null) {
-			return cached;
-		}
-
-		try {
-			Webhook webhook = channel.retrieveWebhooks().complete()
-					.stream()
-					.filter(i -> "DMCC Webhook".equals(i.getName()))
-					.filter(i -> {
-						User owner = i.getOwnerAsUser();
-						return owner != null && owner.getId().equals(jda.getSelfUser().getId());
-					})
-					.findFirst()
-					.orElseGet(() -> channel.createWebhook("DMCC Webhook").complete()); // Must use orElseGet to avoid unnecessary creation
-			WEBHOOK_CACHE.put(channelId, webhook);
-			return webhook;
-		} catch (RuntimeException e) {
-			// Never keep a half-resolved entry around; the next message retries the lookup once, as before.
-			WEBHOOK_CACHE.remove(channelId);
-			throw e;
-		}
-	}
-
-	/**
-	 * Drops the cached webhook after a failed send (deleted webhook, revoked permission, ...) so the next message
-	 * re-resolves it; the previous failure handling is unchanged.
-	 */
-	private static void handleWebhookSendFailure(TextChannel channel, Throwable failure) {
-		WEBHOOK_CACHE.remove(channel.getId());
-		RestAction.getDefaultFailure().accept(failure);
-	}
-
-	private static List<Message.MentionType> getAllowedMentions() {
-		List<Message.MentionType> allowedMentions = new ArrayList<>();
-		JsonNode allowMentionsNode = ConfigManager.getConfigNode("discord.allow_mentions");
-		if (allowMentionsNode.isArray()) {
-			for (JsonNode node : allowMentionsNode) {
-				switch (node.asString()) {
-					case "everyone" -> {
-						allowedMentions.add(Message.MentionType.EVERYONE);
-						allowedMentions.add(Message.MentionType.HERE);
-					}
-					case "users" -> allowedMentions.add(Message.MentionType.USER);
-					case "roles" -> allowedMentions.add(Message.MentionType.ROLE);
-				}
-			}
-		}
-		return allowedMentions;
 	}
 
 	private static String getClientAvatarUrl(String clientName) {
@@ -1013,7 +808,7 @@ public final class DiscordManager {
 		try {
 			String avatarUrl = getClientAvatarUrl(clientName);
 			for (String block : CodeBlockMessageUtils.splitToCodeBlocks(message)) {
-				sendWebhookMessage(channel, clientName, avatarUrl, block);
+				delivery.webhook(channel, clientName, avatarUrl, block);
 			}
 		} catch (Exception e) {
 			LOGGER.error(I18nManager.getDmccTranslation("discord.manager.broadcast_failed", e.getLocalizedMessage()), e);
@@ -1028,9 +823,9 @@ public final class DiscordManager {
 		try {
 			String avatarUrl = getClientAvatarUrl(clientName);
 			List<String> blocks = CodeBlockMessageUtils.splitToCodeBlocks(message);
-			sendWebhookMessageWithFile(channel, clientName, avatarUrl, blocks.getFirst(), fileData, fileName);
+			delivery.webhookFile(channel, clientName, avatarUrl, blocks.getFirst(), fileData, fileName);
 			for (int i = 1; i < blocks.size(); i++) {
-				sendWebhookMessage(channel, clientName, avatarUrl, blocks.get(i));
+				delivery.webhook(channel, clientName, avatarUrl, blocks.get(i));
 			}
 		} catch (Exception e) {
 			LOGGER.error(I18nManager.getDmccTranslation("discord.manager.broadcast_failed", e.getLocalizedMessage()), e);
@@ -1041,36 +836,22 @@ public final class DiscordManager {
 		TextChannel channel = broadcastChannel(channelNode);
 		if (channel == null) return;
 
-		try {
-			String message = MessageTemplateRenderer.minecraftEvent(lang, placeholders);
+		var values = new HashMap<>(placeholders);
+		delivery.enqueue(() -> {
+			String message = MessageTemplateRenderer.minecraftEvent(lang, values);
 			if (message.isBlank()) return;
-
-			if (ModeManager.getMode() == Mode.STANDALONE) {
-				String avatarUrl = getClientAvatarUrl(clientName);
-				sendWebhookMessage(channel, clientName, avatarUrl, message);
-
-				for (String line : message.split("\n")) {
-					LOGGER.info(StringUtils.format("[{}] {}"), clientName, sanitizeLineForLogging(line));
+			try {
+				sendToChannelOrWebhook(channel, clientName, message);
+				if (ModeManager.getMode() == Mode.STANDALONE) {
+					for (String line : message.split("\n")) LOGGER.info("[{}] {}", clientName, sanitizeLineForLogging(line));
 				}
-			} else {
-				sendBotMessage(channel, message);
+			} catch (InsufficientPermissionException e) {
+				String reason = I18nManager.getDmccTranslation("discord.manager.insufficient_permission", channel.getName(), e.getPermission().getName());
+				LOGGER.error(I18nManager.getDmccTranslation("discord.manager.broadcast_failed", reason));
 			}
-		} catch (InsufficientPermissionException e) {
-			String reason = I18nManager.getDmccTranslation("discord.manager.insufficient_permission", channel.getName(), e.getPermission().getName());
-			LOGGER.error(I18nManager.getDmccTranslation("discord.manager.broadcast_failed", reason));
-		} catch (Exception e) {
-			LOGGER.error(I18nManager.getDmccTranslation("discord.manager.broadcast_failed", e.getLocalizedMessage()), e);
-		}
+		});
 	}
 
-	/**
-	 * Sends an MSPT monitoring message to the configured monitoring channel.
-	 * In standalone mode, messages are sent through each client's webhook identity.
-	 * In single_server mode, messages are sent directly by the bot.
-	 *
-	 * @param clientName The DMCC client/server name (used for standalone webhook identity)
-	 * @param message    The already-formatted message content
-	 */
 	public static void sendMsptMonitoringMessage(String clientName, String message) {
 		TextChannel channel = eventChannel(ConfigManager.getString("mspt_monitoring.channel", ""));
 		if (channel == null) {
@@ -1082,7 +863,7 @@ public final class DiscordManager {
 
 			if (ModeManager.getMode() == Mode.STANDALONE) {
 				String avatarUrl = getClientAvatarUrl(clientName);
-				sendWebhookMessage(channel, clientName, avatarUrl, message);
+				delivery.webhook(channel, clientName, avatarUrl, message);
 				for (String line : logReadyMessage.split("\n")) {
 					LOGGER.info(StringUtils.format("[{}] {}"), clientName, sanitizeLineForLogging(line));
 				}
@@ -1149,6 +930,8 @@ public final class DiscordManager {
 		BotPresenceManager.shutdown();
 		ChannelUpdateManager.shutdown();
 		NicknameSyncManager.shutdown();
+		delivery.close();
+		delivery = new DiscordDelivery(null);
 
 		if (jda != null) {
 			jda.shutdown();
@@ -1171,7 +954,7 @@ public final class DiscordManager {
 	private static void clearCaches() {
 		playerChat = PlayerChatBinding.DISABLED;
 		entities = new DiscordEntities();
-		WEBHOOK_CACHE.clear();
+		CONSOLE_FORWARDING_DISABLED_CLIENTS.clear();
 		CONSOLE_FILTER_PATTERNS.clear();
 	}
 
