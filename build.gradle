@@ -51,6 +51,7 @@ subprojects {
             propertiesToExpand.put(it, providers.gradleProperty(it).get())
         }
         propertiesToExpand.put("version", version.toString())
+        inputs.properties(propertiesToExpand)
         filesMatching(["**/*.txt", "**/*.yml", "**/*.toml", "**/*.json"]) {
             expand(propertiesToExpand)
         }

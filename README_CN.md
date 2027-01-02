@@ -95,7 +95,7 @@ Discord-MC-Chat（DMCC，旧称 MC-Discord-Chat、MCDiscordChat / MCDC）在 Min
 
 ### 2.1 运行要求
 
-- 当前两个加载器的游戏版本声明都是 **26.4.1**。Fabric Loader 最低 `0.20.1`，NeoForge 最低 `26.4.1.7-beta`。使用 Java 25；编译目标同为 25。
+- 当前两个加载器的游戏版本声明都是 **26.4.1**。Fabric Loader 最低 `0.20.1`，NeoForge 最低 `26.4.1.14-beta`。使用 Java 25；编译目标同为 25。
 - 下载或构建完整合包 `Discord-MC-Chat-<版本>.jar`。同一个合包包含 Fabric、NeoForge 两个入口和独立中心主类。不要把 `core` 或 `common` 的中间产物单独当成模组。
 - 不要求玩家安装客户端模组。DMCC 的聊天逻辑不注册 Fabric API 或 NeoForge 聊天事件。其他聊天、权限模组有自己的依赖，按那些模组的要求安装；这些依赖不是 DMCC 的可选聊天后端。
 - 所有相对路径以当前进程工作目录为基准。游戏服和独立中心应各用各的目录。多服的账号数据库、Discord 凭据和自定义消息模板位于中心，不要复制到所有游戏服。
@@ -1414,7 +1414,7 @@ console_forwarding:
 | `:minecraft:fabric` | `FabricDMCC` 入口与 `fabric.mod.json` | 复用 common JAR，不复制业务逻辑 |
 | `:minecraft:neoforge` | `NeoForgeDMCC` 入口与 `META-INF/neoforge.mods.toml` | 使用 ModDevGradle 和对应 NeoForge 构建，复用相同 common JAR |
 
-`gradle.properties` 是版本清单，当前游戏目标 26.4.1，Java release 25，JDA 6.7.0，Netty 4.2.20.Final，Jackson 3.3.0，jemoji 2.1.0，JUnit 6.1.3。版本声明与实际部署必须对应。正式构建不要求服主自己下载这些核心库放到 `mods/`。
+`gradle.properties` 是版本清单，当前游戏目标 26.4.1，Java release 25，JDA 6.8.0，Netty 4.2.22.Final，Jackson 3.3.1，jemoji 2.1.0，JUnit 6.1.3。版本声明与实际部署必须对应。正式构建不要求服主自己下载这些核心库放到 `mods/`。
 
 `core:shadowJar` 合并服务描述、裁剪和重定位依赖，`core:mergeJars` 再加入三个 Minecraft 子模块，保留独立模式主清单。`core:build` 将结果复制到根目录 `build/`。因此 **common 调用 core 的接口应避免直接暴露被 Shadow 重定位的依赖类型**，否则未合包时可编译，合包后可能链接失败。原版 Mixin 目标签名中的游戏自带 Netty 与中心私有的重定位 Netty 不能混为一谈。
 
@@ -1501,7 +1501,7 @@ git diff --check
 
 #### 从源码到发布候选
 
-- Wrapper 当前指向 Gradle 9.9.3；根工程统一 UTF-8、Java 25、JUnit Platform。`processResources` 展开版本和依赖等构建变量。`minecraft/common` 使用 `serverOnlyMinecraftJar()`，客户端独有类型不应成为编译依赖。`compileOnly` 提供的 Mixin 注解不等于聊天业务使用了加载器 API。
+- Wrapper 当前指向 Gradle 9.9.4；根工程统一 UTF-8、Java 25、JUnit Platform。`processResources` 将模板变量注册为任务输入，版本变化时重新生成资源。`minecraft/common` 使用 `serverOnlyMinecraftJar()`，客户端独有类型不应成为编译依赖。`compileOnly` 提供的 Mixin 注解不等于聊天业务使用了加载器 API。
 - Fabric 入口由 `fabric.mod.json` 的 `server` 声明；NeoForge 入口和依赖范围由对应入口类与 `META-INF/neoforge.mods.toml` 描述。两个加载器共用 `dmcc.mixins.json`。`core` 的 manifest 入口是 `com.xujiayao.discord_mc_chat.standalone.StandaloneDMCC`，合并时保留该清单。
 - `shadowJar` 合并服务描述并重定位 JDA、Netty、SLF4J、Jackson、OkHttp、jemoji 等依赖与必要资源。`mergeJars` 先放主清单，再放三个游戏模块自己的条目，最后放其余 Shadow 内容并排除重复项；不要用单一 `core:jar` 的输出替代成品。
 - `:core:processResources` 在构建时用本地 Git 读取 HEAD 和工作树状态，作为增量构建输入写入 `dmcc_build.properties`。已暂存、未暂存及未忽略的未跟踪文件都算改动；仅有未推送的提交不算。源码 ZIP、没有提交或没有可用 Git 时仍可构建，显示 `unknown`。运行时不调用 Git，也不联网获取提交号。
