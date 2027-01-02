@@ -9,13 +9,14 @@ import com.xujiayao.discord_mc_chat.config.ModeManager;
 import com.xujiayao.discord_mc_chat.network.NetworkManager;
 import com.xujiayao.discord_mc_chat.server.ServerDMCC;
 import com.xujiayao.discord_mc_chat.server.discord.ChannelUpdateManager;
-import com.xujiayao.discord_mc_chat.server.linking.VerificationCodeManager;
+import com.xujiayao.discord_mc_chat.server.linking.LinkedAccountManager;
 import com.xujiayao.discord_mc_chat.server.linking.OpSyncManager;
+import com.xujiayao.discord_mc_chat.server.linking.VerificationCodeManager;
 import com.xujiayao.discord_mc_chat.update.UpdateCheckManager;
 import com.xujiayao.discord_mc_chat.utils.CryptUtils;
 import com.xujiayao.discord_mc_chat.utils.ExecutorServiceUtils;
 
-import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 
 import static com.xujiayao.discord_mc_chat.Constants.IS_MINECRAFT_ENV;
@@ -24,210 +25,185 @@ import static com.xujiayao.discord_mc_chat.Constants.OK_HTTP_CLIENT;
 import static com.xujiayao.discord_mc_chat.Constants.VERSION;
 
 /**
- * Coordinates configuration, startup, reload and shutdown across operating modes.
+ * Coordinates startup, reload and shutdown of the game client and hub.
  *
  * @author Xujiayao
  */
 public final class DMCC {
-
 	private static ServerDMCC serverInstance;
 	private static ClientDMCC clientInstance;
+	private static boolean stopped;
 
 	private DMCC() {
 	}
 
-	/**
-	 * Initialize DMCC. Blocks until initialization is complete.
-	 *
-	 * @return true if initialization is successful, false otherwise
-	 */
-	public static boolean init() {
-		try (ExecutorService executor = Executors.newSingleThreadExecutor(ExecutorServiceUtils.newThreadFactory("DMCC-Init"))) {
-			return executor.submit(() -> {
-				if (!I18nManager.loadInternalTranslationsOnly()) {
-					// Should not happen! Not translated, as translations failed to load
-					LOGGER.warn("DMCC will not continue initialization due to internal language file issues.");
-					LOGGER.warn("This is a critical error, please report it to the developer!");
-					return false;
-				}
+	public static synchronized boolean init() {
+		stopped = false;
+		return runLifecycle("DMCC-Init", DMCC::start);
+	}
 
-				// Check if running in headless mode
-				if (System.console() == null && !IS_MINECRAFT_ENV) {
-					// Likely started by double-clicking the JAR in a GUI; warn the user to start from the command line
-					LOGGER.warn(I18nManager.getDmccTranslation("main.init.headless.detected"));
-					LOGGER.warn(I18nManager.getDmccTranslation("main.init.headless.not_supported"));
-					LOGGER.warn(I18nManager.getDmccTranslation("main.init.headless.usage", VERSION));
+	public static synchronized boolean reload() {
+		if (stopped) return false;
+		return runLifecycle("DMCC-Reload", () -> stop(true) && start());
+	}
 
-					return false;
-				}
+	public static synchronized boolean shutdown() {
+		boolean success = runLifecycle("DMCC-Shutdown", () -> stop(false));
+		// A terminal shutdown racing a queued reload must leave the process stopped.
+		stopped = success || IS_MINECRAFT_ENV;
+		return success;
+	}
 
-				// Pad the version string to ensure consistent formatting in the banner
-				String versionString = "%-43s".formatted(Constants.VERSION_DISPLAY);
-
-				LOGGER.info("┌─────────────────────────────────────────────────────────────────────────────────┐");
-				LOGGER.info("│  ____  _                       _       __  __  ____       ____ _           _    │");
-				LOGGER.info("│ |  _ \\(_)___  ___ ___  _ __ __| |     |  \\/  |/ ___|     / ___| |__   __ _| |_  │");
-				LOGGER.info("│ | | | | / __|/ __/ _ \\| '__/ _` |_____| |\\/| | |   _____| |   | '_ \\ / _` | __| │");
-				LOGGER.info("│ | |_| | \\__ \\ (_| (_) | | | (_| |_____| |  | | |__|_____| |___| | | | (_| | |_  │");
-				LOGGER.info("│ |____/|_|___/\\___\\___/|_|  \\__,_|     |_|  |_|\\____|     \\____|_| |_|\\__,_|\\__| │");
-				LOGGER.info("│                                                                                 │");
-				LOGGER.info("│ Discord-MC-Chat (DMCC) by Xujiayao                               Documentation: │");
-				LOGGER.info("│ Version: {} https://dmcc.xujiayao.com/ │", versionString);
-				LOGGER.info("└─────────────────────────────────────────────────────────────────────────────────┘");
-
-				if (IS_MINECRAFT_ENV) {
-					LOGGER.info(I18nManager.getDmccTranslation("main.init.info_minecraft_env"));
-				} else {
-					LOGGER.info(I18nManager.getDmccTranslation("main.init.info_standalone_env"));
-				}
-
-				// On failure: return false. Minecraft keeps running and the user can reload; standalone exits.
-
-				boolean configs = !ModeManager.load()
-						|| !ConfigManager.load()
-						|| !I18nManager.load(ConfigManager.getString("language", I18nManager.detectLanguage()));
-
-				// Initialize command system after internal translations and operating mode are loaded
-				CommandManager.initialize();
-
-				if (configs) {
-					if (IS_MINECRAFT_ENV) {
-						LOGGER.warn(I18nManager.getDmccTranslation("main.init.minecraft_reload_prompt"));
-					} else {
-						LOGGER.warn(I18nManager.getDmccTranslation("main.init.standalone_reload_prompt"));
-					}
-					return false;
-				}
-
-				switch (ModeManager.getMode()) {
-					case SINGLE_SERVER -> {
-						// Generate ephemeral credentials for internal loopback connection
-						String internalServerName = "Internal";
-						String internalSharedSecret = CryptUtils.generateRandomString(32);
-
-						// Server instance verifies the client with the secret; client authenticates with the same one
-						serverInstance = new ServerDMCC("127.0.0.1", 0, internalSharedSecret);
-						int port = serverInstance.start();
-
-						if (port == -1) {
-							LOGGER.error(I18nManager.getDmccTranslation("main.init.failed"));
-							return false;
-						}
-
-						// The loopback port is ephemeral on every reload, so it cannot be part of the identity:
-						// otherwise reloads would always look like a server change and drop buffered events.
-						clientInstance = new ClientDMCC("127.0.0.1", port, internalServerName, internalSharedSecret,
-								"single_server/" + internalServerName);
-						if (!clientInstance.start()) {
-							LOGGER.error(I18nManager.getDmccTranslation("main.init.failed"));
-							return false;
-						}
-					}
-					case MULTI_SERVER_CLIENT -> {
-						String host = ConfigManager.getString("multi_server.connection.host");
-						int port = ConfigManager.getInt("multi_server.connection.port");
-						String name = ConfigManager.getString("multi_server.server_name");
-						String secret = ConfigManager.getString("multi_server.connection.shared_secret");
-
-						clientInstance = new ClientDMCC(host, port, name, secret);
-						if (!clientInstance.start()) {
-							LOGGER.error(I18nManager.getDmccTranslation("main.init.failed"));
-							return false;
-						}
-					}
-					case STANDALONE -> {
-						String host = ConfigManager.getString("multi_server.connection.host");
-						int port = ConfigManager.getInt("multi_server.connection.port");
-						String secret = ConfigManager.getString("multi_server.connection.shared_secret");
-
-						serverInstance = new ServerDMCC(host, port, secret);
-						if (serverInstance.start() == -1) {
-							LOGGER.error(I18nManager.getDmccTranslation("main.init.failed"));
-							return false;
-						}
-					}
-					default -> {
-						// A mode that ModeManager did not hand out must not silently count as a successful
-						// initialization (and with an empty mode no instance at all would have been started).
-						LOGGER.error(I18nManager.getDmccTranslation("main.init.failed"));
-						return false;
-					}
-				}
-
-				UpdateCheckManager.start();
-				LOGGER.info(I18nManager.getDmccTranslation("main.init.success"));
-				return true;
-			}).get();
+	/** The worker inherits the mod class loader even when the caller is a JVM shutdown hook. */
+	private static boolean runLifecycle(String name, Callable<Boolean> action) {
+		try (var worker = Executors.newSingleThreadExecutor(ExecutorServiceUtils.newThreadFactory(name))) {
+			return worker.submit(action).get();
 		} catch (Exception e) {
-			LOGGER.error(I18nManager.getDmccTranslation("main.init.failed"), e);
+			if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+			LOGGER.error(I18nManager.getDmccTranslation("DMCC-Init".equals(name) ? "main.init.failed" : "main.shutdown.failed"), e);
 			return false;
 		}
 	}
 
-	/**
-	 * @return true if shutdown is successful, false otherwise
-	 */
-	public static boolean shutdown() {
-		return shutdownInternal(false);
+	private static boolean start() {
+		boolean ready = false;
+		try {
+			if (!I18nManager.loadInternalTranslationsOnly()) {
+				LOGGER.error("Failed to load DMCC's internal translations.");
+				return false;
+			}
+			if (System.console() == null && !IS_MINECRAFT_ENV) {
+				LOGGER.warn(I18nManager.getDmccTranslation("main.init.headless.detected"));
+				LOGGER.warn(I18nManager.getDmccTranslation("main.init.headless.not_supported"));
+				LOGGER.warn(I18nManager.getDmccTranslation("main.init.headless.usage", VERSION));
+				return false;
+			}
+
+			printBanner();
+			if (!ModeManager.load() || !ConfigManager.load()
+					|| !I18nManager.load(ConfigManager.getString("language", I18nManager.detectLanguage()))) {
+				LOGGER.warn(I18nManager.getDmccTranslation(IS_MINECRAFT_ENV
+						? "main.init.minecraft_reload_prompt" : "main.init.standalone_reload_prompt"));
+				return false;
+			}
+			if (!startServices()) {
+				LOGGER.error(I18nManager.getDmccTranslation("main.init.failed"));
+				return false;
+			}
+			UpdateCheckManager.start();
+			CommandManager.initialize(true);
+			ready = true;
+			LOGGER.info(I18nManager.getDmccTranslation("main.init.success"));
+			return true;
+		} catch (RuntimeException e) {
+			LOGGER.error(I18nManager.getDmccTranslation("main.init.failed"), e);
+			return false;
+		} finally {
+			if (!ready) {
+				if (serverInstance != null || clientInstance != null) closeServices(true);
+				CommandManager.initialize(false);
+			}
+		}
 	}
 
-	private static boolean shutdownInternal(boolean forReload) {
-		try (ExecutorService executor = Executors.newSingleThreadExecutor(ExecutorServiceUtils.newThreadFactory("DMCC-Shutdown"))) {
-			return executor.submit(() -> {
-				UpdateCheckManager.shutdown();
-				OpSyncManager.shutdown();
+	private static boolean startServices() {
+		switch (ModeManager.getMode()) {
+			case SINGLE_SERVER -> {
+				String secret = CryptUtils.generateRandomString(32);
+				serverInstance = new ServerDMCC("127.0.0.1", 0, secret);
+				int port = serverInstance.start();
+				if (port < 0) return false;
+				// A new ephemeral port on reload still leads to the same internal hub.
+				clientInstance = new ClientDMCC("127.0.0.1", port, "Internal", secret, "single_server/Internal");
+				return clientInstance.start();
+			}
+			case MULTI_SERVER_CLIENT -> {
+				clientInstance = new ClientDMCC(ConfigManager.getString("multi_server.connection.host"),
+						ConfigManager.getInt("multi_server.connection.port"), ConfigManager.getString("multi_server.server_name"),
+						ConfigManager.getString("multi_server.connection.shared_secret"));
+				return clientInstance.start();
+			}
+			case STANDALONE -> {
+				serverInstance = new ServerDMCC(ConfigManager.getString("multi_server.connection.host"),
+						ConfigManager.getInt("multi_server.connection.port"), ConfigManager.getString("multi_server.connection.shared_secret"));
+				return serverInstance.start() >= 0;
+			}
+			default -> {
+				return false;
+			}
+		}
+	}
 
-				// Clear the network manager references first
-				NetworkManager.clear();
+	private static boolean stop(boolean forReload) {
+		CommandManager.pause();
+		boolean success = closeServices(forReload);
+		if (!success && (forReload || !IS_MINECRAFT_ENV)) {
+			// Keep local recovery commands available so an unsaved binding can be retried.
+			CommandManager.initialize(false);
+		} else if (!forReload) {
+			CommandManager.shutdown();
+		}
+		if (success) LOGGER.info(I18nManager.getDmccTranslation("main.shutdown.success"));
+		else LOGGER.error(I18nManager.getDmccTranslation("main.shutdown.failed"));
+		return success;
+	}
 
-				// The standalone process owns the Discord channels and is about to disconnect the bot, so push
-				// the offline state now. After DiscordManager.shutdown() the channel update manager can no
-				// longer send anything. Reloads are skipped to avoid a short offline flicker.
-				if (!forReload) {
-					ChannelUpdateManager.updateOfflineForStandaloneShutdownAndWait();
-				}
+	private static boolean closeServices(boolean forReload) {
+		boolean success;
+		boolean saved;
+		try {
+			success = stopWorkers(forReload);
+		} finally {
+			// A failed flush retains the snapshot for the next shutdown attempt, even without a hub.
+			saved = LinkedAccountManager.shutdown();
+		}
+		return success && saved;
+	}
 
-				if (clientInstance != null) {
-					clientInstance.shutdown(forReload);
-					clientInstance = null;
-				}
-				ChatSession.clear();
-				if (serverInstance != null) {
-					serverInstance.shutdown();
-					serverInstance = null;
-				}
+	private static boolean stopWorkers(boolean forReload) {
+		boolean success = close(UpdateCheckManager::shutdown);
+		success &= close(OpSyncManager::shutdown);
+		success &= close(NetworkManager::clear);
+		if (!forReload && serverInstance != null) {
+			success &= close(ChannelUpdateManager::updateOfflineForStandaloneShutdownAndWait);
+		}
+		if (clientInstance != null) {
+			success &= close(() -> clientInstance.shutdown(forReload));
+			clientInstance = null;
+		}
+		success &= close(ChatSession::clear);
+		if (serverInstance != null) {
+			success &= close(serverInstance::shutdown);
+			serverInstance = null;
+		}
+		success &= close(VerificationCodeManager::clear);
+		// The shared HTTP dispatcher and game listeners survive reloads.
+		success &= close(() -> OK_HTTP_CLIENT.connectionPool().evictAll());
+		return success;
+	}
 
-				CommandManager.shutdown();
-
-				VerificationCodeManager.clear();
-
-				// Do NOT clear event handlers here. They are registered once during mod initialization
-				// and should persist across DMCC reloads.
-
-				// OK_HTTP_CLIENT is static final. We should NOT shut down its dispatcher executor
-				// because it would prevent the client from being reused after a reload.
-				try {
-					OK_HTTP_CLIENT.connectionPool().evictAll();
-				} catch (Exception e) {
-					LOGGER.error(I18nManager.getDmccTranslation("main.shutdown.okhttp_failed"), e);
-					return false;
-				}
-
-				LOGGER.info(I18nManager.getDmccTranslation("main.shutdown.success"));
-				return true;
-			}).get();
-		} catch (Exception e) {
+	private static boolean close(Runnable step) {
+		try {
+			step.run();
+			return true;
+		} catch (RuntimeException e) {
 			LOGGER.error(I18nManager.getDmccTranslation("main.shutdown.failed"), e);
 			return false;
 		}
 	}
 
-	/**
-	 * Re-initializes only if shutdown succeeded.
-	 *
-	 * @return true if reload is successful, false otherwise
-	 */
-	public static boolean reload() {
-		return shutdownInternal(true) && init();
+	private static void printBanner() {
+		String versionString = "%-43s".formatted(Constants.VERSION_DISPLAY);
+		LOGGER.info("┌─────────────────────────────────────────────────────────────────────────────────┐");
+		LOGGER.info("│  ____  _                       _       __  __  ____       ____ _           _    │");
+		LOGGER.info("│ |  _ \\(_)___  ___ ___  _ __ __| |     |  \\/  |/ ___|     / ___| |__   __ _| |_  │");
+		LOGGER.info("│ | | | | / __|/ __/ _ \\| '__/ _` |_____| |\\/| | |   _____| |   | '_ \\ / _` | __| │");
+		LOGGER.info("│ | |_| | \\__ \\ (_| (_) | | | (_| |_____| |  | | |__|_____| |___| | | | (_| | |_  │");
+		LOGGER.info("│ |____/|_|___/\\___\\___/|_|  \\__,_|     |_|  |_|\\____|     \\____|_| |_|\\__,_|\\__| │");
+		LOGGER.info("│                                                                                 │");
+		LOGGER.info("│ Discord-MC-Chat (DMCC) by Xujiayao                               Documentation: │");
+		LOGGER.info("│ Version: {} https://dmcc.xujiayao.com/ │", versionString);
+		LOGGER.info("└─────────────────────────────────────────────────────────────────────────────────┘");
+		LOGGER.info(I18nManager.getDmccTranslation(IS_MINECRAFT_ENV ? "main.init.info_minecraft_env" : "main.init.info_standalone_env"));
 	}
 }

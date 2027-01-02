@@ -7,83 +7,50 @@ import com.xujiayao.discord_mc_chat.server.discord.DiscordManager;
 import com.xujiayao.discord_mc_chat.server.discord.MsptMonitor;
 import com.xujiayao.discord_mc_chat.server.linking.LinkedAccountManager;
 import com.xujiayao.discord_mc_chat.standalone.StandaloneConsoleForwarder;
-import com.xujiayao.discord_mc_chat.utils.ExecutorServiceUtils;
-
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
- * Manages the hub's Discord, networking and monitoring services.
+ * Starts and closes the hub services in dependency order.
  *
  * @author Xujiayao
  */
 public final class ServerDMCC {
+	private final NettyServer nettyServer;
 
-	private final String host;
-	private final String sharedSecret;
-	private NettyServer nettyServer;
-	private int port;
-
-	/**
-	 * @param port Bind port (0 for ephemeral).
-	 */
+	/** Port zero requests an ephemeral loopback port for single-server mode. */
 	public ServerDMCC(String host, int port, String sharedSecret) {
-		this.host = host;
-		this.port = port;
-		this.sharedSecret = sharedSecret;
+		nettyServer = new NettyServer(host, port, sharedSecret);
 	}
 
-	/**
-	 * Blocks until startup is complete.
-	 *
-	 * @return the port number the server is listening on, or -1 if startup failed
-	 */
+	/** Returns the bound port or -1. The lifecycle owner closes partially started services. */
 	public int start() {
-		try (ExecutorService executor = Executors.newSingleThreadExecutor(ExecutorServiceUtils.newThreadFactory("DMCC-Server"))) {
-			return executor.submit(() -> {
-				// Load linked accounts before Discord initialization
-				if (!LinkedAccountManager.load()) {
-					LOGGER.warn(I18nManager.getDmccTranslation("linking.manager.load_failed"));
-					// Non-fatal: continue with empty linked accounts
-				}
-
-				if (!DiscordManager.init()) {
-					LOGGER.error(I18nManager.getDmccTranslation("server.discord_init_failed"));
-					return -1;
-				}
-
-				// Register Discord name resolver for LinkedAccountManager log messages
-				LinkedAccountManager.setDiscordNameResolver(DiscordManager::resolveDiscordUserName);
-
-				nettyServer = new NettyServer(host, port, sharedSecret);
-				port = nettyServer.start();
-				MsptMonitor.start();
-
-				if (ModeManager.getMode() == Mode.STANDALONE) {
-					StandaloneConsoleForwarder.start();
-				}
-
-				return port;
-			}).get();
-		} catch (Exception e) {
-			LOGGER.error(I18nManager.getDmccTranslation("server.startup_interrupted"), e);
+		// An empty fallback could clear Discord nicknames or overwrite an unreadable binding file.
+		if (!LinkedAccountManager.load()) return -1;
+		if (!DiscordManager.init()) {
+			LOGGER.error(I18nManager.getDmccTranslation("server.discord_init_failed"));
 			return -1;
 		}
+		LinkedAccountManager.setDiscordNameResolver(DiscordManager::resolveDiscordUserName);
+		int port = nettyServer.start();
+		if (port < 0) return -1;
+
+		MsptMonitor.start();
+		if (ModeManager.getMode() == Mode.STANDALONE) StandaloneConsoleForwarder.start();
+		return port;
 	}
 
 	public void shutdown() {
-		if (ModeManager.getMode() == Mode.STANDALONE) {
-			StandaloneConsoleForwarder.shutdown();
+		RuntimeException failure = null;
+		for (Runnable stop : new Runnable[]{StandaloneConsoleForwarder::shutdown, MsptMonitor::shutdown,
+				nettyServer::stop, DiscordManager::shutdown}) {
+			try {
+				stop.run();
+			} catch (RuntimeException e) {
+				if (failure == null) failure = e;
+				else failure.addSuppressed(e);
+			}
 		}
-
-		if (nettyServer != null) {
-			nettyServer.stop();
-		}
-
-		MsptMonitor.shutdown();
-		LinkedAccountManager.shutdown();
-		DiscordManager.shutdown();
+		if (failure != null) throw failure;
 	}
 }

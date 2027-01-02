@@ -15,18 +15,19 @@ import com.xujiayao.discord_mc_chat.commands.impl.UpdateCommand;
 import com.xujiayao.discord_mc_chat.commands.impl.WhitelistCommand;
 import com.xujiayao.discord_mc_chat.config.ConfigManager;
 import com.xujiayao.discord_mc_chat.config.I18nManager;
+import com.xujiayao.discord_mc_chat.config.Mode;
 import com.xujiayao.discord_mc_chat.config.ModeManager;
 import com.xujiayao.discord_mc_chat.network.NetworkManager;
 import com.xujiayao.discord_mc_chat.utils.ExecutorServiceUtils;
 
-import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * Registers commands for the active mode and dispatches authorized requests.
@@ -35,101 +36,68 @@ import java.util.concurrent.Executors;
  */
 public final class CommandManager {
 
-	private static final Map<String, Command> COMMANDS = new ConcurrentHashMap<>();
-	// Written by initialize()/shutdown() and read by every dispatching thread, so it has to be volatile.
-	private static volatile ExecutorService commandExecutor;
+	private static volatile Map<String, Command> commands = Map.of();
+	private static ExecutorService commandExecutor;
 
 	private CommandManager() {
 	}
 
-	public static void initialize() {
-		if (commandExecutor == null || commandExecutor.isShutdown()) {
+	public static synchronized void initialize(boolean ready) {
+		if (commandExecutor == null) {
 			commandExecutor = Executors.newSingleThreadExecutor(ExecutorServiceUtils.newThreadFactory("DMCC-Command"));
 		}
-
-		COMMANDS.clear();
-
-		register(new HelpCommand());
-		register(new InfoCommand());
-		register(new LogCommand());
-		register(new ReloadCommand());
-		register(new UpdateCommand());
-
-		switch (ModeManager.getMode()) {
-			case STANDALONE -> {
-				register(new ConsoleCommand());
-				register(new ExecuteCommand());
-				register(new LinkCommand());
-				register(new LinksCommand());
-				register(new ShutdownCommand());
-				register(new UnlinkCommand());
-			}
-			case SINGLE_SERVER -> {
-				register(new ConsoleCommand());
-				register(new LinkCommand());
-				register(new LinksCommand());
-				register(new StatsCommand());
-				register(new UnlinkCommand());
-				register(new WhitelistCommand());
-			}
-			case MULTI_SERVER_CLIENT -> {
-				register(new LinkCommand());
-				register(new StatsCommand());
-				register(new UnlinkCommand());
-				register(new WhitelistCommand());
+		var registry = new LinkedHashMap<String, Command>();
+		register(registry, new HelpCommand(), new ReloadCommand());
+		if (ModeManager.getMode() == Mode.STANDALONE) register(registry, new ShutdownCommand());
+		if (ready) {
+			register(registry, new InfoCommand(), new LogCommand(), new UpdateCommand(), new LinkCommand(), new UnlinkCommand());
+			switch (ModeManager.getMode()) {
+				case STANDALONE -> register(registry, new ConsoleCommand(), new ExecuteCommand(), new LinksCommand());
+				case SINGLE_SERVER -> register(registry, new ConsoleCommand(), new LinksCommand(), new StatsCommand(), new WhitelistCommand());
+				case MULTI_SERVER_CLIENT -> register(registry, new StatsCommand(), new WhitelistCommand());
 			}
 		}
+		commands = Map.copyOf(registry);
 	}
 
-	public static void shutdown() {
+	private static void register(Map<String, Command> registry, Command... entries) {
+		for (Command command : entries) registry.put(command.name(), command);
+	}
+
+	/** Reload runs on the command thread. Invalidate queued work and keep the single worker. */
+	public static synchronized void pause() {
+		commands = Map.of();
+	}
+
+	public static synchronized void shutdown() {
+		pause();
 		if (commandExecutor != null) {
 			commandExecutor.shutdown();
 			commandExecutor = null;
 		}
 	}
 
-	private static void register(Command command) {
-		COMMANDS.put(command.name().toLowerCase(), command);
-	}
-
 	public static Collection<Command> getCommands() {
-		return new ArrayList<>(COMMANDS.values());
+		return commands.values();
 	}
 
 	public static void execute(CommandSender sender, String name, String... args) {
-		if (commandExecutor == null || commandExecutor.isShutdown()) {
-			return;
-		}
-
-		commandExecutor.submit(() -> executeInternal(sender, name, args));
+		executeAndWait(sender, name, args);
 	}
 
-	/**
-	 * Execute a command line and return a CompletableFuture that completes when execution finishes.
-	 * Used by the client handler to send responses after command completion.
-	 */
-	public static CompletableFuture<Void> executeAndWait(CommandSender sender, String name, String... args) {
-		CompletableFuture<Void> future = new CompletableFuture<>();
-
-		if (commandExecutor == null || commandExecutor.isShutdown()) {
-			future.completeExceptionally(new IllegalStateException("Command executor is not available"));
-			return future;
+	/** Completes after execution, or exceptionally if a reload superseded this request. */
+	public static synchronized CompletableFuture<Void> executeAndWait(CommandSender sender, String name, String... args) {
+		var registry = commands;
+		if (registry.isEmpty()) {
+			return CompletableFuture.failedFuture(new RejectedExecutionException("Command dispatcher is paused"));
 		}
-
-		commandExecutor.submit(() -> {
-			try {
-				executeInternal(sender, name, args);
-				future.complete(null);
-			} catch (Exception e) {
-				future.completeExceptionally(e);
-			}
-		});
-
-		return future;
+		return CompletableFuture.runAsync(() -> {
+			if (registry != commands) throw new RejectedExecutionException("Command expired during reload");
+			executeInternal(registry.get(name), sender, name, args);
+		}, commandExecutor);
 	}
 
-	private static void executeInternal(CommandSender sender, String name, String... args) {
-		Command command = COMMANDS.get(name);
+	private static void executeInternal(Command command, CommandSender sender, String name, String... args) {
 		if (command == null) {
 			sender.reply(I18nManager.getDmccTranslation("terminal.unknown_command", name));
 			return;
@@ -144,14 +112,7 @@ public final class CommandManager {
 
 		int expectedArgs = command.args().length;
 
-		// Too few arguments: show the command's own usage
-		if (args.length < expectedArgs) {
-			sender.reply(I18nManager.getDmccTranslation("commands.invalid_usage", command.usage()));
-			return;
-		}
-
-		// Too many arguments: reject (except for commands that accept variable args)
-		if (args.length > expectedArgs && !command.acceptsExtraArgs()) {
+		if (args.length < expectedArgs || (args.length > expectedArgs && !command.acceptsExtraArgs())) {
 			sender.reply(I18nManager.getDmccTranslation("commands.invalid_usage", command.usage()));
 			return;
 		}
