@@ -10,7 +10,6 @@ import com.xujiayao.discord_mc_chat.utils.ExecutorServiceUtils;
 import com.xujiayao.discord_mc_chat.utils.StringUtils;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
-import net.dv8tion.jda.api.entities.Guild;
 import net.dv8tion.jda.api.entities.Member;
 import net.dv8tion.jda.api.entities.Message;
 import net.dv8tion.jda.api.entities.Role;
@@ -36,8 +35,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -48,13 +45,14 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
+ * Manages the active JDA session and routes Discord events and outgoing messages.
+ *
  * @author Xujiayao
  */
 public final class DiscordManager {
@@ -77,29 +75,16 @@ public final class DiscordManager {
 	private static final Object PLAYER_COMMAND_RATE_LIMIT_LOCK = new Object();
 	private static final Deque<Long> PLAYER_COMMAND_RATE_LIMIT_TIMESTAMPS = new ArrayDeque<>();
 
-	// Bounds and lifetimes of the caches below; the entity caches need an explicit lifetime because they remember IDs JDA does not know.
-	private static final int ENTITY_CACHE_CAPACITY = 4096;
-	private static final Duration ENTITY_CACHE_TTL = Duration.ofSeconds(60);
-	private static final int ENTITY_NEGATIVE_CACHE_TTL_SECONDS = 60;
+	private static volatile DiscordEntities entities = new DiscordEntities();
 	private static final int WEBHOOK_CACHE_CAPACITY = 128;
 	private static final Duration WEBHOOK_CACHE_TTL = Duration.ofMinutes(5);
 	private static final int CONSOLE_FILTER_PATTERN_CACHE_CAPACITY = 256;
-	private static final int DISCORD_NAME_CACHE_CAPACITY = 4096;
-
-	// Capacity 4096 (LRU), TTL 60 s: avoids a blocking REST call per message for users not in JDA's own cache.
-	private static final BoundedCache<String, User> RESOLVED_USERS = new BoundedCache<>(ENTITY_CACHE_CAPACITY, ENTITY_CACHE_TTL);
-	// Capacity 4096 (LRU), TTL 60 s: negative cache for IDs that cannot be resolved (REST 404, REST outage),
-	// consulted only after JDA's own cache missed, so a user JDA learns about later is still resolved immediately.
-	private static final BoundedCache<String, Boolean> UNRESOLVED_USERS = new BoundedCache<>(ENTITY_CACHE_CAPACITY, Duration.ofSeconds(ENTITY_NEGATIVE_CACHE_TTL_SECONDS));
-	private static final BoundedCache<String, Boolean> UNRESOLVED_MEMBERS = new BoundedCache<>(ENTITY_CACHE_CAPACITY, Duration.ofSeconds(ENTITY_NEGATIVE_CACHE_TTL_SECONDS));
 	// Capacity 128 (LRU), TTL 5 min: one webhook lookup per channel instead of a retrieveWebhooks() per message;
 	// an entry is also dropped when a send with it fails, so a webhook deleted on Discord's side is rebuilt next message.
 	private static final BoundedCache<String, Webhook> WEBHOOK_CACHE = new BoundedCache<>(WEBHOOK_CACHE_CAPACITY, WEBHOOK_CACHE_TTL);
 	// Capacity 256 (LRU), no TTL: keys are the configured regex strings themselves, and only successfully compiled
 	// patterns are stored, so the per-line "invalid regex" warning is unchanged.
 	private static final BoundedCache<String, Pattern> CONSOLE_FILTER_PATTERNS = new BoundedCache<>(CONSOLE_FILTER_PATTERN_CACHE_CAPACITY, null);
-	// Capacity 4096 (LRU), no TTL: bounded version of the previous unbounded name cache, same "cached until evicted" semantics.
-	private static final BoundedCache<String, String> DISCORD_NAME_CACHE = new BoundedCache<>(DISCORD_NAME_CACHE_CAPACITY, null);
 	private static final Set<String> CONSOLE_FORWARDING_DISABLED_CLIENTS = ConcurrentHashMap.newKeySet();
 	private static final Pattern EMOJI_ALIAS_PATTERN = Pattern.compile("(:[^:]+:)");
 	private static volatile JDA jda;
@@ -268,149 +253,36 @@ public final class DiscordManager {
 		return resolveDiscordUserNameAsync(discordId).join();
 	}
 
-	/** A failed or slow lookup still yields a usable ID for the original requester. */
 	public static CompletableFuture<String> resolveDiscordUserNameAsync(String discordId) {
-		String cached = DISCORD_NAME_CACHE.get(discordId);
-		if (cached != null) return CompletableFuture.completedFuture(cached);
-		JDA api = jda;
-		if (api == null) return CompletableFuture.completedFuture(discordId);
-		try {
-			return api.retrieveUserById(discordId).submit().thenApply(user -> {
-				if (jda != api) return discordId;
-				String name = user.getName();
-				DISCORD_NAME_CACHE.put(discordId, name);
-				return name;
-			}).completeOnTimeout(discordId, 5, TimeUnit.SECONDS).exceptionally(_ -> discordId);
-		} catch (RuntimeException unavailable) {
-			return CompletableFuture.completedFuture(discordId);
-		}
+		return DiscordEntities.userName(jda, discordId);
 	}
 
-	/**
-	 * Resolves a Discord user from a user ID: JDA's own cache first (kept current by gateway events, so a hit is never
-	 * stale), REST only on a real miss, and a failed lookup remembered for {@value #ENTITY_NEGATIVE_CACHE_TTL_SECONDS}
-	 * seconds so an unresolvable ID cannot cause one blocking REST call per message. {@code null} when unresolvable.
-	 */
 	public static User retrieveUser(String discordId) {
-		if (jda == null) return null;
-
-		User cached = RESOLVED_USERS.get(discordId);
-		if (cached != null) {
-			return cached;
-		}
-
-		User user = null;
-		try {
-			// MemberCachePolicy.ALL plus the GUILD_MEMBERS intent keep this cache current, so a hit is never stale.
-			user = jda.getUserById(discordId);
-			// The negative cache only replaces the REST fallback below; it can never hide a user JDA already knows.
-			if (user == null && !Boolean.TRUE.equals(UNRESOLVED_USERS.get(discordId))) {
-				user = jda.retrieveUserById(discordId).complete();
-			}
-		} catch (Exception ignored) {
-			// Same result as before for malformed IDs and failed lookups: no user.
-		}
-
-		if (user == null) {
-			// Fixed TTL: the entry is not refreshed by further misses, so the REST fallback is retried (and can recover)
-			// at most once per minute per ID.
-			UNRESOLVED_USERS.putIfAbsent(discordId, Boolean.TRUE);
-		} else {
-			RESOLVED_USERS.put(discordId, user);
-		}
-		return user;
+		return entities.user(jda, discordId);
 	}
 
-	/**
-	 * Resolves a guild member from a user ID, scanning the guilds in the same order as before: member cache first (no
-	 * REST on a hit), then the previous per-guild REST fallback, with a miss remembered for
-	 * {@value #ENTITY_NEGATIVE_CACHE_TTL_SECONDS} s; {@code null} when JDA is unavailable or the user is in no known guild.
-	 */
 	public static Member retrieveMember(String discordId) {
-		if (jda == null) return null;
-
-		Member member = null;
-		try {
-			for (var guild : jda.getGuilds()) {
-				member = guild.getMemberById(discordId);
-				if (member != null) {
-					return member;
-				}
-			}
-		} catch (Exception ignored) {
-			// Same result as before for malformed IDs: no member.
-			return null;
-		}
-
-		if (Boolean.TRUE.equals(UNRESOLVED_MEMBERS.get(discordId))) {
-			return null;
-		}
-
-		// Only reachable when the member is in no guild JDA knows about. JDA inserts a REST result into its own member
-		// cache, so from then on the loop above resolves it from memory.
-		for (var guild : jda.getGuilds()) {
-			try {
-				member = guild.retrieveMemberById(discordId).complete();
-				if (member != null) {
-					return member;
-				}
-			} catch (Exception ignored) {
-			}
-		}
-
-		// Fixed TTL: the entry is not refreshed by further misses, so the REST fallback is retried (and can recover)
-		// at most once per minute per ID.
-		UNRESOLVED_MEMBERS.putIfAbsent(discordId, Boolean.TRUE);
-		return null;
+		return entities.member(jda, discordId);
 	}
 
-	/** Never block a chat delivery or an event loop for a cosmetic role color. */
 	public static Member cachedMember(String id) {
-		JDA api = jda;
-		if (api == null) return null;
-		for (var guild : api.getGuilds()) {
-			var member = guild.getMemberById(id);
-			if (member != null) return member;
-		}
-		return null;
+		return DiscordEntities.cachedMember(jda, id);
 	}
 
 	public static List<Member> getAllMembers() {
-		if (jda == null) {
-			return List.of();
-		}
-		return collectFromGuilds(Guild::getMembers, Member::getId);
+		return DiscordEntities.members(jda);
 	}
 
 	public static List<Role> getAllRoles() {
-		if (jda == null) {
-			return List.of();
-		}
-		return collectFromGuilds(Guild::getRoles, Role::getId);
+		return DiscordEntities.roles(jda);
 	}
 
 	public static List<String> getDiscordIdsByRoleId(String roleId) {
-		if (jda == null || roleId == null || roleId.isBlank()) {
-			return List.of();
-		}
-		Set<String> ids = new LinkedHashSet<>();
-		for (var guild : jda.getGuilds()) {
-			Role role = guild.getRoleById(roleId);
-			if (role == null) {
-				continue;
-			}
-			for (Member member : guild.getMembersWithRoles(role)) {
-				ids.add(member.getId());
-			}
-		}
-		return new ArrayList<>(ids);
+		return DiscordEntities.roleMembers(jda, roleId);
 	}
 
 	public static List<RichCustomEmoji> getAllCustomEmojis() {
-		if (jda == null) {
-			return List.of();
-		}
-		return collectFromGuilds(Guild::getEmojis, RichCustomEmoji::getId);
+		return DiscordEntities.emojis(jda);
 	}
 
 	static final String CHAT_CHANNEL = "{chat_channel}";
@@ -978,19 +850,6 @@ public final class DiscordManager {
 		return MarkdownSanitizer.sanitize(line).replace("\\_", "_");
 	}
 
-	private static <T> List<T> collectFromGuilds(Function<Guild, List<T>> extractor, Function<T, String> idExtractor) {
-		Set<String> seen = new LinkedHashSet<>();
-		List<T> result = new ArrayList<>();
-		for (var guild : jda.getGuilds()) {
-			for (T item : extractor.apply(guild)) {
-				if (seen.add(idExtractor.apply(item))) {
-					result.add(item);
-				}
-			}
-		}
-		return result;
-	}
-
 	private static String resolveWebhookAvatarUrl(String clientName, Map<String, String> placeholders) {
 		String playerUuid = placeholders.getOrDefault("player_uuid", "");
 		if (playerUuid.isBlank()) {
@@ -1308,77 +1167,14 @@ public final class DiscordManager {
 		clearCaches();
 	}
 
-	/**
-	 * Drops everything tied to the current JDA instance or configuration; the resolved Discord names are deliberately
-	 * kept because they stay valid across a reconnect.
-	 */
 	private static void clearCaches() {
 		playerChat = PlayerChatBinding.DISABLED;
-		RESOLVED_USERS.clear();
-		UNRESOLVED_USERS.clear();
-		UNRESOLVED_MEMBERS.clear();
+		entities = new DiscordEntities();
 		WEBHOOK_CACHE.clear();
 		CONSOLE_FILTER_PATTERNS.clear();
 	}
 
-	/**
-	 * Tiny thread-safe cache with a hard entry bound: inserting beyond {@code maxSize} evicts the least recently used
-	 * entry; a non-null {@code ttl} also expires entries, while {@code null} means the key itself carries validity
-	 * (e.g. a configured regex string). Operations synchronize because callers live on the Netty event loop and JDA threads.
-	 */
-	private static final class BoundedCache<K, V> {
-
-		private final int maxSize;
-		private final long ttlNanos;
-		private final Map<K, Entry<V>> entries;
-
-		BoundedCache(int maxSize, Duration ttl) {
-			this.maxSize = maxSize;
-			this.ttlNanos = ttl == null ? Long.MAX_VALUE : ttl.toNanos();
-			this.entries = new LinkedHashMap<>(16, 0.75f, true) {
-				@Override
-				protected boolean removeEldestEntry(Map.Entry<K, BoundedCache.Entry<V>> eldest) {
-					return size() > BoundedCache.this.maxSize;
-				}
-			};
-		}
-
-		synchronized V get(K key) {
-			Entry<V> entry = entries.get(key);
-			if (entry == null) {
-				return null;
-			}
-			if (System.nanoTime() - entry.storedAtNanos() > ttlNanos) {
-				entries.remove(key);
-				return null;
-			}
-			return entry.value();
-		}
-
-		synchronized void put(K key, V value) {
-			entries.put(key, new Entry<>(value, System.nanoTime()));
-		}
-
-		/** Stores only when no live entry exists, so repeated misses cannot extend the first (negative) entry's lifetime. */
-		synchronized void putIfAbsent(K key, V value) {
-			Entry<V> entry = entries.get(key);
-			if (entry == null || System.nanoTime() - entry.storedAtNanos() > ttlNanos) {
-				entries.put(key, new Entry<>(value, System.nanoTime()));
-			}
-		}
-
-		synchronized void remove(K key) {
-			entries.remove(key);
-		}
-
-		synchronized void clear() {
-			entries.clear();
-		}
-
-		private record Entry<V>(V value, long storedAtNanos) {
-		}
-	}
-
+	/** Connection state and the last measured REST and gateway latencies. */
 	public record DiscordStatusInfo(String status, String tag, long gatewayPingMillis, long restPingMillis) {
 	}
 }
