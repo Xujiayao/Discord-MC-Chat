@@ -5,6 +5,7 @@ import com.xujiayao.discord_mc_chat.Constants;
 import com.xujiayao.discord_mc_chat.config.I18nManager;
 import com.xujiayao.discord_mc_chat.network.NetworkManager;
 import com.xujiayao.discord_mc_chat.network.NetworkManager.ClientInfo;
+import com.xujiayao.discord_mc_chat.network.packets.CommandPackets.Info.RequestPacket;
 import com.xujiayao.discord_mc_chat.network.packets.CommandPackets.Info.ResponsePacket;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
@@ -49,8 +50,9 @@ class InfoBuildTest {
 		var old = new EmbeddedChannel();
 		var replacement = new EmbeddedChannel(new ChannelOutboundHandlerAdapter() {
 			@Override public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
-				NetworkManager.cacheInfoResponse(ctx.channel(), BuildInfo.UNKNOWN, response());
-				NetworkManager.cacheInfoResponse(old, HUB, response());
+				var reply = new ResponsePacket(((RequestPacket) msg).requestId, "untrusted", 37, response());
+				NetworkManager.cacheInfoResponse(old, HUB, reply);
+				NetworkManager.cacheInfoResponse(ctx.channel(), BuildInfo.UNKNOWN, reply);
 				promise.setSuccess();
 			}
 		});

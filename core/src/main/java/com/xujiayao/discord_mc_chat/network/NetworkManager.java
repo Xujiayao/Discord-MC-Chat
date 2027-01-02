@@ -12,12 +12,12 @@ import io.netty.channel.Channel;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -38,11 +38,9 @@ public final class NetworkManager {
 
 	private static final AtomicReference<Supplier<CommandPackets.Info.ResponsePacket>> infoSupplier = new AtomicReference<>();
 
-	// One entry per in-flight snapshot request, so that concurrent requests cannot clear or consume each
-	// other's responses
-	private static final Set<SnapshotRequest<ClientInfo>> infoRequests = ConcurrentHashMap.newKeySet();
-	private static final Set<SnapshotRequest<List<String>>> executeAutoCompleteRequests = ConcurrentHashMap.newKeySet();
-	private static final Set<SnapshotRequest<List<String>>> consoleAutoCompleteRequests = ConcurrentHashMap.newKeySet();
+	private static final SnapshotRequests<ClientInfo> infoRequests = new SnapshotRequests<>();
+	private static final SnapshotRequests<List<String>> executeAutoCompleteRequests = new SnapshotRequests<>();
+	private static final SnapshotRequests<List<String>> consoleAutoCompleteRequests = new SnapshotRequests<>();
 
 	private NetworkManager() {
 	}
@@ -58,10 +56,9 @@ public final class NetworkManager {
 	public static void clear() {
 		clientInstance.set(null);
 		clients.clear();
-		// Wake in-flight snapshot requests so a shutdown does not make them sit out their remaining timeout
-		dropAwaitingClients(infoRequests);
-		dropAwaitingClients(executeAutoCompleteRequests);
-		dropAwaitingClients(consoleAutoCompleteRequests);
+		infoRequests.clear();
+		executeAutoCompleteRequests.clear();
+		consoleAutoCompleteRequests.clear();
 	}
 
 	/**
@@ -137,12 +134,15 @@ public final class NetworkManager {
 		Connection client = clients.get(name);
 		if (client == null || client.channel() != channel || !clients.remove(name, client)) return false;
 
-		// A disconnected client can never answer an in-flight snapshot request, so forget it and wake the
-		// waiters up instead of letting them wait for the timeout
-		forgetAwaitingClient(infoRequests, name);
-		forgetAwaitingClient(executeAutoCompleteRequests, name);
-		forgetAwaitingClient(consoleAutoCompleteRequests, name);
+		infoRequests.disconnect(channel);
+		executeAutoCompleteRequests.disconnect(channel);
+		consoleAutoCompleteRequests.disconnect(channel);
 		return true;
+	}
+
+	static boolean isCurrent(String name, Channel channel) {
+		Connection client = clients.get(name);
+		return client != null && client.channel() == channel && channel.isActive();
 	}
 
 	public static List<String> getConnectedClientNames() {
@@ -173,103 +173,12 @@ public final class NetworkManager {
 		return remoteAddress != null ? remoteAddress.toString() : "unknown";
 	}
 
-	// ===== Snapshot Request Methods =====
-
-	/**
-	 * The response container and wait monitor of a single in-flight snapshot request. Every requester owns
-	 * one of these, so concurrent requests can no longer clear or steal each other's responses.
-	 */
-	private static final class SnapshotRequest<T> {
-		private final Map<String, T> responses = new LinkedHashMap<>();
-		private final Set<String> awaitingClients = new HashSet<>();
-	}
-
-	/**
-	 * Registers a new request and records which connected clients are expected to answer it.
-	 */
-	private static <T> SnapshotRequest<T> beginSnapshotRequest(Set<SnapshotRequest<T>> requests) {
-		SnapshotRequest<T> request = new SnapshotRequest<>();
-		request.awaitingClients.addAll(clients.keySet());
-		requests.add(request);
-		return request;
-	}
-
-	/**
-	 * Hands a response to every request that is waiting for one and wakes up their waiters.
-	 */
-	private static <T> void deliverSnapshotResponse(Set<SnapshotRequest<T>> requests, String clientName, T response) {
-		for (SnapshotRequest<T> request : requests) {
-			synchronized (request) {
-				request.responses.put(clientName, response);
-				request.awaitingClients.remove(clientName);
-				request.notifyAll();
-			}
-		}
-	}
-
-	/**
-	 * Waits until every expected client has answered or the deadline has passed. A client that disconnects
-	 * while we wait is dropped from the expected set by {@link #removeClientChannel(Channel)}, which wakes
-	 * this waiter instead of leaving it to time out.
-	 */
-	private static <T> void awaitSnapshotResponse(SnapshotRequest<T> request, long deadlineMillis) {
-		synchronized (request) {
-			while (!request.awaitingClients.isEmpty()) {
-				long remaining = deadlineMillis - System.currentTimeMillis();
-				if (remaining <= 0) {
-					break;
-				}
-				try {
-					request.wait(remaining);
-				} catch (InterruptedException e) {
-					Thread.currentThread().interrupt();
-					break;
-				}
-			}
-		}
-	}
-
-	/**
-	 * Unregisters a finished request and returns a private copy of the responses it collected.
-	 */
-	private static <T> Map<String, T> collectSnapshotResponse(Set<SnapshotRequest<T>> requests, SnapshotRequest<T> request) {
-		requests.remove(request);
-		synchronized (request) {
-			return new LinkedHashMap<>(request.responses);
-		}
-	}
-
-	private static <T> void forgetAwaitingClient(Set<SnapshotRequest<T>> requests, String clientName) {
-		for (SnapshotRequest<T> request : requests) {
-			synchronized (request) {
-				if (request.awaitingClients.remove(clientName)) {
-					request.notifyAll();
-				}
-			}
-		}
-	}
-
-	private static <T> void dropAwaitingClients(Set<SnapshotRequest<T>> requests) {
-		for (SnapshotRequest<T> request : requests) {
-			synchronized (request) {
-				if (!request.awaitingClients.isEmpty()) {
-					request.awaitingClients.clear();
-					request.notifyAll();
-				}
-			}
-		}
-	}
-
-	// ===== Info Methods =====
-
 	/** Hub-local only: pair each response with its own connection, not a later lookup by name. */
 	public record ClientInfo(CommandPackets.Info.ResponsePacket packet, BuildInfo build) {}
 
 	public static void cacheInfoResponse(Channel channel, BuildInfo build, CommandPackets.Info.ResponsePacket packet) {
-		String name = clientName(channel);
-		if (name == null || !channel.isActive() || packet == null) return;
-		packet.serverName = name;
-		deliverSnapshotResponse(infoRequests, name, new ClientInfo(packet, build));
+		infoRequests.receive(channel, packet.requestId, (name, elapsed) ->
+				new ClientInfo(new CommandPackets.Info.ResponsePacket(packet.requestId, name, elapsed, packet), build));
 	}
 
 	public static Map<String, CommandPackets.Info.ResponsePacket> requestInfoSnapshot(int timeoutSeconds) {
@@ -279,20 +188,22 @@ public final class NetworkManager {
 	}
 
 	public static Map<String, ClientInfo> requestClientInfo(int timeoutSeconds) {
-		SnapshotRequest<ClientInfo> request = beginSnapshotRequest(infoRequests);
-
-		if (!request.awaitingClients.isEmpty()) {
-			broadcastToClients(new CommandPackets.Info.RequestPacket(System.currentTimeMillis()));
-		} else if (clientInstance.get() != null) {
-			CommandPackets.Info.ResponsePacket localPacket = createResponsePacket();
-			String name = localPacket.serverName;
-			if (name == null || name.isBlank()) name = "unknown";
-			deliverSnapshotResponse(infoRequests, name, new ClientInfo(localPacket, Constants.BUILD));
+		Map<String, CompletableFuture<ClientInfo>> replies = new LinkedHashMap<>();
+		clients.forEach((name, connection) -> replies.put(name,
+				infoRequests.send(name, connection.channel(), CommandPackets.Info.RequestPacket::new, timeoutSeconds)));
+		if (replies.isEmpty() && clientInstance.get() != null) {
+			var local = createResponsePacket();
+			return Map.of(local.serverName, new ClientInfo(local, Constants.BUILD));
 		}
-
-		long deadlineMillis = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(timeoutSeconds);
-		awaitSnapshotResponse(request, deadlineMillis);
-		return collectSnapshotResponse(infoRequests, request);
+		try {
+			return SnapshotRequests.collect(replies).get();
+		} catch (InterruptedException interrupted) {
+			replies.values().forEach(reply -> reply.complete(null));
+			Thread.currentThread().interrupt();
+			return Map.of();
+		} catch (ExecutionException failure) {
+			throw new IllegalStateException(failure.getCause());
+		}
 	}
 
 	public static CommandPackets.Info.ResponsePacket createResponsePacket() {
@@ -347,46 +258,26 @@ public final class NetworkManager {
 				: "unknown";
 	}
 
-	// ===== DMCC Command Auto-Complete Methods =====
-
-	public static void cacheExecuteAutoCompleteResponse(String clientName, List<String> suggestions) {
-		deliverSnapshotResponse(executeAutoCompleteRequests, clientName, suggestions);
+	public static void cacheExecuteAutoCompleteResponse(Channel channel, CommandPackets.Execute.AutoCompleteResponsePacket packet) {
+		executeAutoCompleteRequests.receive(channel, packet.requestId, (_, _) -> packet.suggestions);
 	}
 
-	public static Map<String, List<String>> requestExecuteAutoCompleteSnapshot(String input, int opLevel, int timeoutSeconds) {
-		return requestAutoCompleteSnapshot(
-				executeAutoCompleteRequests,
-				new CommandPackets.Execute.AutoCompleteRequestPacket(input, opLevel),
-				timeoutSeconds
-		);
+	public static void cacheConsoleAutoCompleteResponse(Channel channel, CommandPackets.Console.AutoCompleteResponsePacket packet) {
+		consoleAutoCompleteRequests.receive(channel, packet.requestId, (_, _) -> packet.suggestions);
 	}
 
-	// ===== Minecraft Command Auto-Complete Methods =====
-
-	public static void cacheConsoleAutoCompleteResponse(String clientName, List<String> suggestions) {
-		deliverSnapshotResponse(consoleAutoCompleteRequests, clientName, suggestions);
-	}
-
-	public static Map<String, List<String>> requestConsoleAutoCompleteSnapshot(String input, int opLevel, int timeoutSeconds) {
-		return requestAutoCompleteSnapshot(
-				consoleAutoCompleteRequests,
-				new CommandPackets.Console.AutoCompleteRequestPacket(input, opLevel),
-				timeoutSeconds
-		);
-	}
-
-	private static Map<String, List<String>> requestAutoCompleteSnapshot(Set<SnapshotRequest<List<String>>> requests,
-	                                                                    Packet requestPacket,
-	                                                                    int timeoutSeconds) {
-		SnapshotRequest<List<String>> request = beginSnapshotRequest(requests);
-
-		if (!request.awaitingClients.isEmpty()) {
-			broadcastToClients(requestPacket);
-		}
-
-		long deadlineMillis = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(timeoutSeconds);
-		awaitSnapshotResponse(request, deadlineMillis);
-		return collectSnapshotResponse(requests, request);
+	public static CompletableFuture<Map<String, List<String>>> requestAutoComplete(String input, boolean console,
+	                                                                            Map<String, Integer> targetLevels, int timeoutSeconds) {
+		Map<String, CompletableFuture<List<String>>> replies = new LinkedHashMap<>();
+		var requests = console ? consoleAutoCompleteRequests : executeAutoCompleteRequests;
+		targetLevels.forEach((name, level) -> {
+			Connection client = clients.get(name);
+			if (client == null) return;
+			replies.put(name, requests.send(name, client.channel(), id -> console
+					? new CommandPackets.Console.AutoCompleteRequestPacket(id, input, level)
+					: new CommandPackets.Execute.AutoCompleteRequestPacket(id, input, level), timeoutSeconds));
+		});
+		return SnapshotRequests.collect(replies);
 	}
 
 	// ===== Client Accessors =====

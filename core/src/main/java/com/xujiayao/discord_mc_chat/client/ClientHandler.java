@@ -43,6 +43,8 @@ import java.util.concurrent.TimeoutException;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
+ * Handles hub messages for one client connection.
+ *
  * @author Xujiayao
  */
 final class ClientHandler extends SimpleChannelInboundHandler<Packet> {
@@ -174,8 +176,7 @@ final class ClientHandler extends SimpleChannelInboundHandler<Packet> {
 			}
 			case CommandPackets.Info.RequestPacket p -> {
 				CommandPackets.Info.ResponsePacket response = NetworkManager.createResponsePacket();
-				response.connectionLatencyMillis = Math.max(0, System.currentTimeMillis() - p.sentAtMillis);
-				ctx.writeAndFlush(response);
+				ctx.writeAndFlush(new CommandPackets.Info.ResponsePacket(p.requestId, response.serverName, -1, response));
 			}
 			case LatencyPongPacket p -> {
 				long latency = Math.max(0, System.currentTimeMillis() - p.sentAtMillis);
@@ -264,13 +265,13 @@ final class ClientHandler extends SimpleChannelInboundHandler<Packet> {
 			case CommandPackets.Execute.AutoCompleteRequestPacket p -> AUTO_COMPLETE_EXECUTOR.execute(() -> {
 				// Handle DMCC command auto-complete with OP level filtering
 				List<String> suggestions = CommandAutoCompleter.getSuggestions(p.input, p.opLevel);
-				ctx.writeAndFlush(new CommandPackets.Execute.AutoCompleteResponsePacket(suggestions));
+				ctx.writeAndFlush(new CommandPackets.Execute.AutoCompleteResponsePacket(p.requestId, suggestions));
 			});
 			case CommandPackets.Console.AutoCompleteRequestPacket p -> AUTO_COMPLETE_EXECUTOR.execute(() -> {
 				// Handle Minecraft command auto-complete via CoreEvents
 				List<String> suggestions = new ArrayList<>();
 				EventManager.post(new CoreEvents.MinecraftCommandAutoCompleteEvent(p.input, p.opLevel, suggestions));
-				ctx.writeAndFlush(new CommandPackets.Console.AutoCompleteResponsePacket(suggestions));
+				ctx.writeAndFlush(new CommandPackets.Console.AutoCompleteResponsePacket(p.requestId, suggestions));
 			});
 			case CommandPackets.Link.ResponsePacket p -> // Handle link code response from server - notify the player
 					EventManager.post(new CoreEvents.LinkCodeResponseEvent(p.minecraftUuid, p.code, p.alreadyLinked, p.discordName != null ? p.discordName : "", p.joinCheck));

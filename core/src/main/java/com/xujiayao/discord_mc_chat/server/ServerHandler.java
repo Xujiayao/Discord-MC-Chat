@@ -210,9 +210,9 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 					));
 				}
 				case CommandPackets.Execute.AutoCompleteResponsePacket p ->
-						NetworkManager.cacheExecuteAutoCompleteResponse(clientName, p.suggestions);
+						NetworkManager.cacheExecuteAutoCompleteResponse(ctx.channel(), p);
 				case CommandPackets.Console.AutoCompleteResponsePacket p ->
-						NetworkManager.cacheConsoleAutoCompleteResponse(clientName, p.suggestions);
+						NetworkManager.cacheConsoleAutoCompleteResponse(ctx.channel(), p);
 				case CommandPackets.Link.RequestPacket p -> {
 					// Always answer: the client decides from the response whether the player has to be
 					// held back, so a join check must never be left unanswered.

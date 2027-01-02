@@ -8,11 +8,15 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
-/** Separate from MinecraftEventPacket: a legacy string map is never evidence of publication. */
+/**
+ * Carries approved public chat, display snapshots and live mention alerts.
+ *
+ * @author Xujiayao
+ */
 public final class ChatPackets {
 	private ChatPackets() {}
 
-	public static final int PROTOCOL = 2;
+	public static final int PROTOCOL = 3;
 
 	/** Sent only after the source server has completed the public player broadcast. */
 	public static final class PublicPlayerChat extends Packet {

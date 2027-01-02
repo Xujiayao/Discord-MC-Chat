@@ -39,16 +39,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.BiFunction;
+import java.util.function.ToIntFunction;
 
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
+ * Routes Discord interactions, member updates and chat events.
+ *
  * @author Xujiayao
  */
 final class DiscordEventHandler extends ListenerAdapter {
 
-	private static final int AUTOCOMPLETE_TIMEOUT_SECONDS = 5;
+	private static final int AUTOCOMPLETE_TIMEOUT_SECONDS = 2;
 	private static final int MAX_CACHE_SIZE = 200;
 	/**
 	 * LRU cache ({@value #MAX_CACHE_SIZE} entries) of recent Discord messages, used to resolve replies, edits and
@@ -185,22 +187,12 @@ final class DiscordEventHandler extends ListenerAdapter {
 		List<Command.Choice> choices = new ArrayList<>();
 
 		switch (commandName) {
-			case "execute" -> {
+			case "execute", "console" -> {
 				if ("at".equals(focusedOption)) {
 					choices = getTargetAtChoices(currentValue);
 				} else if ("command".equals(focusedOption)) {
-					choices = getCommandChoices(
-							(input, level) -> NetworkManager.requestExecuteAutoCompleteSnapshot(input, level, AUTOCOMPLETE_TIMEOUT_SECONDS),
-							currentValue, event);
-				}
-			}
-			case "console" -> {
-				if ("at".equals(focusedOption)) {
-					choices = getTargetAtChoices(currentValue);
-				} else if ("command".equals(focusedOption)) {
-					choices = getCommandChoices(
-							(input, level) -> NetworkManager.requestConsoleAutoCompleteSnapshot(input, level, AUTOCOMPLETE_TIMEOUT_SECONDS),
-							currentValue, event);
+					replyWithCommandChoices(event, currentValue, opLevel);
+					return;
 				}
 			}
 			case "log" -> {
@@ -242,29 +234,29 @@ final class DiscordEventHandler extends ListenerAdapter {
 		return choices.stream().limit(25).toList();
 	}
 
-	private List<Command.Choice> getCommandChoices(BiFunction<String, Integer, Map<String, List<String>>> autoCompleteProvider,
-	                                               String currentValue,
-	                                               CommandAutoCompleteInteractionEvent event) {
+	private void replyWithCommandChoices(CommandAutoCompleteInteractionEvent event, String value, int opLevel) {
 		String target = event.getOption("at", OptionMapping::getAsString);
-		int opLevel;
-		if (target != null && !target.isBlank() && !"all_online_clients".equalsIgnoreCase(target)) {
-			opLevel = OpLevelResolver.resolveForServer(event.getMember(), event.getUser(), target);
-		} else {
-			opLevel = OpLevelResolver.resolve(event.getMember(), event.getUser());
+		String input = value.startsWith("/") ? value.substring(1) : value;
+		Map<String, Integer> levels = "single_server".equals(ModeManager.getMode())
+				? Map.of("Internal", opLevel)
+				: targetLevels(target, name -> OpLevelResolver.resolveForServer(event.getMember(), event.getUser(), name));
+		NetworkManager.requestAutoComplete(input, "console".equals(event.getName()), levels, AUTOCOMPLETE_TIMEOUT_SECONDS)
+				.thenAcceptAsync(replies -> {
+					if (event.getJDA() != DiscordManager.getJda()) return;
+					var choices = replies.values().stream().flatMap(List::stream)
+							.distinct().limit(25).map(s -> new Command.Choice(s, s)).toList();
+					event.replyChoices(choices).queue();
+				});
+	}
+
+	static Map<String, Integer> targetLevels(String target, ToIntFunction<String> resolve) {
+		if (target == null || target.isBlank()) return Map.of();
+		boolean all = "all_online_clients".equalsIgnoreCase(target);
+		Map<String, Integer> levels = new LinkedHashMap<>();
+		for (String name : NetworkManager.getConnectedClientNames()) {
+			if (all || name.equals(target)) levels.put(name, resolve.applyAsInt(name));
 		}
-
-		if (currentValue.startsWith("/")) {
-			currentValue = currentValue.substring(1);
-		}
-
-		Map<String, List<String>> autoCompleteLists = autoCompleteProvider.apply(currentValue, opLevel);
-
-		return autoCompleteLists.values().stream()
-				.flatMap(List::stream)
-				.distinct()
-				.limit(25)
-				.map(s -> new Command.Choice(s, s))
-				.toList();
+		return levels;
 	}
 
 	private List<Command.Choice> getLogFileChoices(String currentValue) {
@@ -610,6 +602,7 @@ final class DiscordEventHandler extends ListenerAdapter {
 		messageCache.put(message.getId(), new CachedMessage(name, roleColor, message.getContentRaw(), replySegments, message.getType().isSystem()));
 	}
 
+	/** Minimal reply context retained for edits and deletions. */
 	private record CachedMessage(String authorName, String authorRoleColor, String contentRaw,
 	                             List<TextSegment> replySegments,
 	                             boolean systemMessage) {

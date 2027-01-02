@@ -6,6 +6,9 @@ import com.xujiayao.discord_mc_chat.network.message.LocalRenderProfile;
 import com.xujiayao.discord_mc_chat.network.packets.AuthPackets.HandshakePacket;
 import com.xujiayao.discord_mc_chat.network.packets.AuthPackets.LoginSuccessPacket;
 import com.xujiayao.discord_mc_chat.network.packets.ChatPackets;
+import com.xujiayao.discord_mc_chat.network.packets.CommandPackets.Console;
+import com.xujiayao.discord_mc_chat.network.packets.CommandPackets.Execute;
+import com.xujiayao.discord_mc_chat.network.packets.CommandPackets.Info;
 import com.xujiayao.discord_mc_chat.network.packets.Packet;
 import com.xujiayao.discord_mc_chat.network.serialization.JavaSerializerDecoder;
 import com.xujiayao.discord_mc_chat.network.serialization.JavaSerializerEncoder;
@@ -112,6 +115,21 @@ class PublicChatTest {
 		assertEquals(notice.recipients, roundTrip(notice).recipients);
 		var lookup = new ChatPackets.MentionLookup(event.id, "A", List.of("@Example"));
 		assertEquals(lookup.tokens, roundTrip(lookup).tokens);
+	}
+
+	@Test void snapshotRequestIdsSurviveCodecRoundTrips() {
+		assertEquals(3, ChatPackets.PROTOCOL);
+		long id = 1L << 40;
+		assertEquals(id, roundTrip(new Console.AutoCompleteRequestPacket(id, "time", 2)).requestId);
+		assertEquals(id, roundTrip(new Console.AutoCompleteResponsePacket(id, List.of("time set"))).requestId);
+		assertEquals(id, roundTrip(new Execute.AutoCompleteRequestPacket(id, "l", 4)).requestId);
+		assertEquals(id, roundTrip(new Execute.AutoCompleteResponsePacket(id, List.of("log"))).requestId);
+		assertEquals(id, roundTrip(new Info.RequestPacket(id)).requestId);
+		var info = new Info.ResponsePacket("world", -1, "26.4.1", 1, 20, Map.of("p", 45), 12, 20, 0.5, 60, 100, 20);
+		var restored = roundTrip(new Info.ResponsePacket(id, "SMP", 3, info));
+		assertEquals(id, restored.requestId);
+		assertEquals(3, restored.connectionLatencyMillis);
+		assertEquals(info.playersAndLatencies, restored.playersAndLatencies);
 	}
 
 	private static <T extends Packet> T roundTrip(T value) {
