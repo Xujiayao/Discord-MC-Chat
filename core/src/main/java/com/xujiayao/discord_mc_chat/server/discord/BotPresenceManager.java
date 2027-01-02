@@ -20,6 +20,8 @@ import java.util.concurrent.TimeUnit;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
+ * Updates the bot's online status and activity from game server snapshots.
+ *
  * @author Xujiayao
  */
 public final class BotPresenceManager {

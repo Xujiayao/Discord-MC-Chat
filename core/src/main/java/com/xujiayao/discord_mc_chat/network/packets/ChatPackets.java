@@ -9,7 +9,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Carries approved public chat, display snapshots and live mention alerts.
+ * Carries approved public chat, display profiles and live mention notifications.
  *
  * @author Xujiayao
  */
@@ -82,6 +82,7 @@ public final class ChatPackets {
 		}
 	}
 
+	/** Refreshes the display dictionary for an existing session. */
 	public static final class ProfileUpdate extends Packet {
 		@Serial private static final long serialVersionUID = 1L;
 		public final LocalRenderProfile profile;

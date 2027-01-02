@@ -32,20 +32,7 @@ import java.util.function.Function;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
- * Keeps Discord guild nicknames in sync with the account linking state.
- * <p>
- * Linked members always wear the rendered {@code account_linking.nickname_sync.template}, while unlinked
- * members always wear no nickname at all (their plain Discord username), which is what stops anyone from
- * impersonating another user by renaming themselves. A member whose nickname already matches is never
- * written to, so the steady state costs no REST calls.
- * <p>
- * All work runs on a dedicated single-thread executor: the Minecraft server thread is never blocked by
- * member loads, REST lookups or nickname writes, and the coordinator never blocks on JDA's event thread.
- * Every entry point funnels into {@link #syncForDiscordUser(String)} (linking, unlinking, guild join,
- * joining Minecraft), {@link #onMemberUpdated(String)} (a member changed something, debounced) or
- * {@link #sweepAll()} (startup/reload full scan). {@link #start()} additionally schedules a periodic
- * reconciliation of all linked users so a missed event or a transient REST failure can never leave a
- * nickname permanently out of sync.
+ * Updates Discord nicknames from linked player names and clears unlinked members' nicknames when enabled.
  *
  * @author Xujiayao
  */
@@ -628,6 +615,7 @@ public final class NicknameSyncManager {
 	record PlayerNameResolution(String name, String failure) {
 	}
 
+	/** Result of applying the nickname policy to a member. */
 	private enum SyncResult {
 		UNCHANGED,
 		UPDATED,

@@ -23,13 +23,19 @@ import java.util.concurrent.TimeUnit;
 
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
-/** An ordered, bounded worker owned by one hub. No Discord lookups on the Netty event loop. */
+/**
+ * Delivers approved chat in order on a bounded worker outside the Netty event loop.
+ *
+ * @author Xujiayao
+ */
 final class PublicChatDispatcher implements AutoCloseable {
 	private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
 			new ArrayBlockingQueue<>(2000), ExecutorServiceUtils.newThreadFactory("DMCC-PlayerChat"));
 	private final LinkedHashSet<Key> recent = new LinkedHashSet<>();
+	/** Identifies one message from a particular source server. */
 	private record Key(String source, UUID id) {}
 
+	/** Destinations and live alerts permitted for one event. */
 	record Targets(boolean discord, boolean relay, boolean sourceNotice, boolean relayNotice) {
 		static Targets forEvent(PlayerChatRoute route, boolean replay, boolean relayMentions) {
 			return new Targets(!route.discordId().isEmpty(), route.relay(), !replay && route.sourceAlerts(),

@@ -22,6 +22,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.function.Consumer;
 
 /**
+ * Observes player chat and command input and restricts actions during linking.
+ *
  * @author Xujiayao
  */
 @Mixin(ServerGamePacketListenerImpl.class)

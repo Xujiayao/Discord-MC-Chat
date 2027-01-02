@@ -12,6 +12,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 
 /**
+ * Observes per-recipient tellraw output and the original command result.
+ *
  * @author Xujiayao
  */
 @Mixin(TellRawCommand.class)

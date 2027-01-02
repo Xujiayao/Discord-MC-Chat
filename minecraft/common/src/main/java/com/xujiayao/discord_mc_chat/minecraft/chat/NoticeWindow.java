@@ -6,12 +6,17 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
-/** Owned by the Minecraft thread. Keep session identities locally, never send the roster to the hub. */
+/**
+ * Keeps short-lived, single-use notification tickets bound to the original recipient connections.
+ *
+ * @author Xujiayao
+ */
 final class NoticeWindow<T> {
 	private static final long TTL = TimeUnit.SECONDS.toNanos(5);
 	private static final int LIMIT = 256;
 	private final LongSupplier clock;
 	private final LinkedHashMap<UUID, Ticket<T>> waiting = new LinkedHashMap<>();
+	/** A session's original recipient set and publication time. */
 	private record Ticket<T>(long start, Object owner, Set<T> visible) {}
 
 	NoticeWindow(LongSupplier clock) { this.clock = clock; }

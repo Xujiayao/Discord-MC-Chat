@@ -23,14 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Console command implementation.
- * Executes Minecraft commands on a Minecraft server.
- * <p>
- * In standalone mode: routes the command via Netty to a target client.
- * In single_server mode: executes the command directly on the local Minecraft server.
- * <p>
- * Authorization for Minecraft commands is handled by Minecraft's own permission system.
- * The sender's OP level is embedded in the virtual CommandSourceStack.
+ * Runs a Minecraft command on the selected game servers.
  *
  * @author Xujiayao
  */

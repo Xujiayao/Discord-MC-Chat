@@ -9,11 +9,7 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * Provides auto-complete suggestions for DMCC commands.
- * Used on the client side to generate suggestions in response to server requests.
- * <p>
- * Suggestions are filtered based on the sender's OP level to ensure
- * users only see commands they are authorized to execute.
+ * Suggests DMCC commands and arguments available to the caller.
  *
  * @author Xujiayao
  */

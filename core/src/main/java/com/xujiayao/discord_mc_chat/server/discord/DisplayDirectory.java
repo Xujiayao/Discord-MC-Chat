@@ -12,7 +12,11 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
-/** Builds one bounded display dictionary. Neither ownership nor account IDs leave the hub. */
+/**
+ * Builds a bounded dictionary of unambiguous display aliases and emoji names.
+ *
+ * @author Xujiayao
+ */
 final class DisplayDirectory {
 	// Retain the lexically first keys independent of cache iteration order. Once evicted, a key
 	// cannot re-enter, so a later duplicate cannot accidentally undo an ambiguity decision.

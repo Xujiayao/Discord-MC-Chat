@@ -6,11 +6,7 @@ import net.fellbaum.jemoji.EmojiManager;
 import java.util.List;
 
 /**
- * Shared helpers for turning a jemoji {@link Emoji} into a stable Discord alias.
- * <p>
- * Jemoji ships fully-qualified emojis (which carry aliases) and unqualified variants (which can carry an
- * empty alias list). Calling {@code getDiscordAliases().getFirst()} on the latter throws, so every alias
- * lookup in DMCC goes through this helper with a hard fallback chain.
+ * Chooses a stable display alias for a Unicode emoji across supported alias sets.
  *
  * @author Xujiayao
  */

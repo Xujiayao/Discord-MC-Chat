@@ -3,10 +3,7 @@ package com.xujiayao.discord_mc_chat.server.discord;
 import com.xujiayao.discord_mc_chat.commands.CommandSender;
 
 /**
- * Command sender for messages typed in the Standalone DMCC console channel.
- * <p>
- * Replies are sent through the same webhook identity as the console log stream, mirroring how a Minecraft
- * server console channel returns command output with that server's webhook identity.
+ * Returns standalone terminal command results through the hub's Discord channel.
  *
  * @author Xujiayao
  */

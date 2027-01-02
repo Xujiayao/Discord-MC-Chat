@@ -15,15 +15,7 @@ import com.xujiayao.discord_mc_chat.server.linking.VerificationCodeManager;
 import java.util.List;
 
 /**
- * Link command implementation supporting both MC-side and Discord-side workflows.
- * <p>
- * <b>Minecraft side (0 args):</b> Generates or refreshes a verification code for the executing player.
- * Available in single_server and multi_server_client modes.
- * <p>
- * <b>Discord side (0 args):</b> Reports the Minecraft players currently linked to the executing Discord user.
- * <p>
- * <b>Discord side (1 arg):</b> Completes account linking using a verification code.
- * Available in single_server and standalone modes (where Server is running).
+ * Issues Minecraft verification codes and handles Discord linking and status requests.
  *
  * @author Xujiayao
  */

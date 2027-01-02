@@ -28,6 +28,8 @@ import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
 
 /**
+ * Registers the in-game DMCC command tree and adapts Minecraft command sources.
+ *
  * @author Xujiayao
  */
 public final class MinecraftCommands {
@@ -145,9 +147,11 @@ public final class MinecraftCommands {
 		}
 	}
 
+	/** A non-player Minecraft command source. */
 	private record MinecraftCommandSender(CommandSourceStack source) implements SourceBackedSender {
 	}
 
+	/** A player command source with an account identity. */
 	private record MinecraftPlayerCommandSender(CommandSourceStack source)
 			implements SourceBackedSender, LinkCommand.PlayerContextProvider {
 

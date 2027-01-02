@@ -6,7 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Shared utility helpers for working with {@link TextSegment} collections.
+ * Copies, styles and flattens rich text segments.
  *
  * @author Xujiayao
  */

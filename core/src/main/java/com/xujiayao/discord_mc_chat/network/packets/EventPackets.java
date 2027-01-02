@@ -6,12 +6,15 @@ import java.util.List;
 import java.util.Map;
 
 /**
+ * Carries game events, rendered messages and console log batches.
+ *
  * @author Xujiayao
  */
 public final class EventPackets {
 	private EventPackets() {
 	}
 
+	/** A Discord event rendered for Minecraft, with optional reference and notification data. */
 	public static final class DiscordRelayPacket extends Packet {
 		public final EventType type;
 		public final List<TextSegment> segments;
@@ -27,6 +30,7 @@ public final class EventPackets {
 			this.segments = segments;
 		}
 
+		/** Discord event represented by the relay. */
 		public enum EventType {
 			CHAT,
 			COMMAND,
@@ -36,6 +40,7 @@ public final class EventPackets {
 		}
 	}
 
+	/** A game event or command output with its template values. */
 	public static final class MinecraftEventPacket extends Packet {
 		public final MessageType type;
 		public final Map<String, String> placeholders;
@@ -45,6 +50,7 @@ public final class EventPackets {
 			this.placeholders = placeholders;
 		}
 
+		/** Game event used to select a route and message template. */
 		public enum MessageType {
 			SERVER_STARTED,
 			SERVER_STOPPING,
@@ -61,6 +67,7 @@ public final class EventPackets {
 		}
 	}
 
+	/** Rendered game output with optional tellraw and notification data. */
 	public static final class MinecraftRelayPacket extends Packet {
 		public final List<TextSegment> segments;
 		// Preserve the original tellraw component and its insertion point for per-client rendering.
@@ -77,6 +84,7 @@ public final class EventPackets {
 		}
 	}
 
+	/** A batch of console lines from one game server. */
 	public static final class ConsoleLogBatchPacket extends Packet {
 		public final List<String> lines;
 

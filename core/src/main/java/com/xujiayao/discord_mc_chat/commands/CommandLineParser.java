@@ -4,19 +4,13 @@ import java.util.Arrays;
 import java.util.Locale;
 
 /**
- * Parses a DMCC command line the same way for the interactive terminal and the Standalone console channel.
- * <p>
- * The only special case is `execute <at> <dmcc_command...>`: everything after `<at>` is passed as a single
- * argument so that commands containing spaces reach the target client unchanged.
+ * Parses terminal and console-channel input, preserving spaces in delegated commands.
  *
  * @author Xujiayao
  */
 public final class CommandLineParser {
 
-	/**
-	 * @param name Lower-cased command name
-	 * @param args Command arguments
-	 */
+	/** Command name and arguments after terminal parsing. */
 	public record ParsedCommand(String name, String[] args) {
 	}
 

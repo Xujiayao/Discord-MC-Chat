@@ -13,6 +13,8 @@ import java.util.concurrent.RejectedExecutionException;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
+ * Replies to Discord slash commands using the caller's identity and permission level.
+ *
  * @author Xujiayao
  */
 public final class JdaCommandSender implements CommandSender, LinkCommand.DiscordUserContextProvider {

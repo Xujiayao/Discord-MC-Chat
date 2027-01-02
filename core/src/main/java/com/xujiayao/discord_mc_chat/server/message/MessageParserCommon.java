@@ -18,7 +18,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Shared parser helpers used by both Discord and Minecraft message parsing pipelines.
+ * Provides shared timestamp, token and link handling for both message directions.
  *
  * @author Xujiayao
  */
@@ -163,6 +163,7 @@ final class MessageParserCommon {
 		return out;
 	}
 
+	/** Converts a matched token into a styled text segment. */
 	@FunctionalInterface
 	interface TokenFactory {
 		TextSegment create(TextSegment source, Matcher matcher);
@@ -296,6 +297,7 @@ final class MessageParserCommon {
 		return locale;
 	}
 
+	/** Formatting flags active at the current text position. */
 	static class MarkdownState {
 		boolean bold;
 		boolean italic;

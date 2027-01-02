@@ -10,7 +10,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/** Captured at login. The key is a routing identity, not a credential or an authorization token. */
+/**
+ * Captures the publication targets and recipient policy for one authenticated connection.
+ *
+ * @author Xujiayao
+ */
 record PlayerChatRoute(String key, String discordId, boolean relay, boolean sourceAlerts, boolean personalFilters) {
 	static PlayerChatRoute configured(String source) {
 		boolean relay = ModeManager.getMode() == Mode.STANDALONE

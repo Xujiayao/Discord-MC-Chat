@@ -12,8 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
 /**
- * An implementation of {@link ILoggerFactory} which always returns
- * {@link LoggerImpl} instances.
+ * Supplies SLF4J loggers backed by DMCC.
  *
  * @author Xujiayao
  */

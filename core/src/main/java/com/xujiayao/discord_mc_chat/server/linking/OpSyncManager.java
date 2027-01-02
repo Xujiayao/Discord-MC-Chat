@@ -23,6 +23,8 @@ import java.util.concurrent.RejectedExecutionException;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
+ * Sends game servers the operator levels resolved from linked Discord accounts.
+ *
  * @author Xujiayao
  */
 public final class OpSyncManager {

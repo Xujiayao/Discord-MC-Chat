@@ -12,9 +12,9 @@ import java.util.IdentityHashMap;
 import java.util.UUID;
 
 /**
- * One instance per ordinary player broadcast. Observing a second decoration must never modify its
- * result: that component can still be cached by the formatter or inspected by moderation. Prepare
- * display edits once and apply them only to an outgoing copy of an unambiguous body.
+ * Projects formatting onto verified body copies without changing the original decoration.
+ *
+ * @author Xujiayao
  */
 public final class BodyProjector {
 	private final LocalRenderProfile profile;

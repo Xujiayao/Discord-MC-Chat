@@ -7,7 +7,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Utility class for ExecutorService related operations.
+ * Creates workers with the mod class loader and shuts down executors within a time budget.
  *
  * @author Xujiayao
  */

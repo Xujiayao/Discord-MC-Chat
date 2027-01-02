@@ -23,6 +23,8 @@ import java.util.concurrent.TimeUnit;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
+ * Tracks sustained tick delays and recovery for each connected server.
+ *
  * @author Xujiayao
  */
 public final class MsptMonitor {

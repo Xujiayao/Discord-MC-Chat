@@ -6,7 +6,7 @@ import java.security.SecureRandom;
 import java.util.HexFormat;
 
 /**
- * Cryptographic utilities.
+ * Generates random credentials and computes the protocol's challenge response digest.
  *
  * @author Xujiayao
  */

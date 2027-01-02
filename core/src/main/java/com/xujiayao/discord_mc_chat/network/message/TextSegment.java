@@ -7,15 +7,7 @@ import java.io.Serializable;
 import java.util.List;
 
 /**
- * Represents a single rich text segment for in-game rendering.
- * <p>
- * Each segment carries its own display text, styling, and optional interaction data.
- * A list of TextSegment objects fully describes a Discord message line that can be
- * rendered as a Minecraft Component on the client side without needing access to
- * Discord APIs or custom_messages.
- * <p>
- * This class is intentionally kept as a simple serializable POJO so that it can be
- * transmitted over the Netty channel inside {@link DiscordRelayPacket}.
+ * Describes a styled span of text and its optional Minecraft interactions.
  *
  * @author Xujiayao
  */

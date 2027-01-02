@@ -15,9 +15,9 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * A tellraw component can resolve differently for each target. Only publish the original
- * component if every vanilla resolution preserved it, including styles and interactions.
- * Never re-resolve the argument or promote one recipient's personalized result to a relay.
+ * Checks that every recipient received the same transferable tellraw component.
+ *
+ * @author Xujiayao
  */
 public final class TellRawBroadcast {
 

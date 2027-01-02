@@ -4,7 +4,7 @@ import com.xujiayao.discord_mc_chat.DMCC;
 import com.xujiayao.discord_mc_chat.logging.impl.LoggerImpl;
 
 /**
- * The entry point for Standalone environment.
+ * Starts the standalone Discord bridge and its interactive terminal.
  *
  * @author Xujiayao
  */

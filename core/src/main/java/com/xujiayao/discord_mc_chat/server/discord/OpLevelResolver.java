@@ -10,6 +10,8 @@ import tools.jackson.databind.JsonNode;
 import java.util.List;
 
 /**
+ * Computes the highest applicable user or role level, including per-server overrides.
+ *
  * @author Xujiayao
  */
 public final class OpLevelResolver {

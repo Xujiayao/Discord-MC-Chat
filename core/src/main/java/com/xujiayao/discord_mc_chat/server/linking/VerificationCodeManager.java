@@ -10,7 +10,7 @@ import java.util.Map;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
- * Issues single-use linking codes and refreshes their five-minute lifetime.
+ * Issues, refreshes and consumes one-time account linking codes.
  *
  * @author Xujiayao
  */

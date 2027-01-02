@@ -12,6 +12,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
+ * Reports game mode changes attempted through the vanilla command.
+ *
  * @author Xujiayao
  */
 @Mixin(GameModeCommand.class)

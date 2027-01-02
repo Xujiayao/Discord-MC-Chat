@@ -4,7 +4,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.fml.common.Mod;
 
 /**
- * The NeoForge entry point, declared in {@code META-INF/neoforge.mods.toml}.
+ * Initializes DMCC on NeoForge dedicated servers.
  *
  * @author Xujiayao
  */

@@ -13,10 +13,7 @@ import java.util.List;
 import static com.xujiayao.discord_mc_chat.Constants.IS_MINECRAFT_ENV;
 
 /**
- * Help command implementation.
- * <p>
- * Dynamically displays only the commands the sender is authorized to execute,
- * based on their OP level and the local permission configuration.
+ * Lists commands available at the caller's permission level.
  *
  * @author Xujiayao
  */

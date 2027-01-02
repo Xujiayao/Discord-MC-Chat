@@ -23,11 +23,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * DMCC Logger implementation.
- * <p>
- * Only the level checks, the caller name and the normalized logging call are implemented here; every
- * {@code trace}/{@code debug}/{@code info}/{@code warn}/{@code error} overload (including the {@link Marker}
- * variants) is provided by {@link LegacyAbstractLogger}.
+ * Formats SLF4J events for the game console and standalone log.
  *
  * @author Xujiayao
  */

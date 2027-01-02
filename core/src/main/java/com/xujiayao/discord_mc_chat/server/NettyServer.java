@@ -24,6 +24,8 @@ import java.util.concurrent.TimeUnit;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
+ * Accepts game server connections and owns the hub's Netty event loops.
+ *
  * @author Xujiayao
  */
 final class NettyServer {

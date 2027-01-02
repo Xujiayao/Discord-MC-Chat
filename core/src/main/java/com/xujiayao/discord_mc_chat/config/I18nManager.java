@@ -20,6 +20,8 @@ import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 import static com.xujiayao.discord_mc_chat.Constants.YAML_MAPPER;
 
 /**
+ * Loads internal translations and the active language's editable message templates.
+ *
  * @author Xujiayao
  */
 public final class I18nManager {

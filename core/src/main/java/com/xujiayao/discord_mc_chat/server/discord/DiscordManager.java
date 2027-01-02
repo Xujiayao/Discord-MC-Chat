@@ -49,7 +49,7 @@ import java.util.regex.PatternSyntaxException;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
- * Manages the active JDA session and routes Discord events and outgoing messages.
+ * Manages the JDA session and coordinates Discord message delivery.
  *
  * @author Xujiayao
  */

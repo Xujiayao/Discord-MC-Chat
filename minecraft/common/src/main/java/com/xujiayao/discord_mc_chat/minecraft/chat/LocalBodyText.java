@@ -14,8 +14,13 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 
-/** A display-only edit for one literal. No mention or network side effects. */
+/**
+ * Maps styled segments back onto editable Minecraft text nodes.
+ *
+ * @author Xujiayao
+ */
 record LocalBodyText(List<Run> runs) {
+	/** A span of literal text with its inherited style. */
 	record Run(String text, Style style) {
 	}
 

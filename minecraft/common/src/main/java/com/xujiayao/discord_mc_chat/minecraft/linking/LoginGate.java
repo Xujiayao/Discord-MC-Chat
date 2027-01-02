@@ -18,8 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Defers vanilla login while the hub checks the {@code kick} policy.
- * Vanilla retries each tick and resumes its own checks when the hub is unavailable or times out.
+ * Defers login during a linking check after vanilla admission checks pass. A timeout returns control to vanilla.
  *
  * @author Xujiayao
  */

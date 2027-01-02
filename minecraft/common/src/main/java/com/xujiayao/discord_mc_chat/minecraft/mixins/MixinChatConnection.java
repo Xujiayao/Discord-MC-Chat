@@ -9,6 +9,11 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+/**
+ * Observes the player chat packet passed to the recipient's connection.
+ *
+ * @author Xujiayao
+ */
 @Mixin(ServerCommonPacketListenerImpl.class)
 abstract class MixinChatConnection {
 	@Inject(method = "send(Lnet/minecraft/network/protocol/Packet;Lio/netty/channel/ChannelFutureListener;)V",

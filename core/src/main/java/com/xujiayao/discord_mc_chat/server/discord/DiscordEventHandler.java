@@ -45,7 +45,7 @@ import java.util.function.ToIntFunction;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
- * Routes Discord interactions, member updates and chat events.
+ * Routes Discord events, interactions and console input to DMCC.
  *
  * @author Xujiayao
  */

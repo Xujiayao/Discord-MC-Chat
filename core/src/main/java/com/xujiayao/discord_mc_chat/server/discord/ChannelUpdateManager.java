@@ -25,6 +25,8 @@ import java.util.stream.Collectors;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
+ * Updates Discord topics and voice channel names from game server status.
+ *
  * @author Xujiayao
  */
 public final class ChannelUpdateManager {

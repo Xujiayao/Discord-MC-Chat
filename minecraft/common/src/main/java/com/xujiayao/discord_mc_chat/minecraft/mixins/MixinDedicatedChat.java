@@ -6,7 +6,11 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.dedicated.DedicatedServer;
 import org.spongepowered.asm.mixin.Mixin;
 
-/** Compose the inherited result, including existing return-value modifications. Observe only. */
+/**
+ * Observes the inherited chat decorator's result without changing its return value.
+ *
+ * @author Xujiayao
+ */
 @Mixin(DedicatedServer.class)
 abstract class MixinDedicatedChat extends MinecraftServer {
 	private MixinDedicatedChat() {

@@ -9,7 +9,7 @@ import com.xujiayao.discord_mc_chat.logging.impl.LoggerImpl;
 import static com.xujiayao.discord_mc_chat.standalone.StandaloneDMCC.SHUTDOWN_THREAD;
 
 /**
- * Shutdown command implementation (standalone only).
+ * Stops the standalone hub.
  *
  * @author Xujiayao
  */

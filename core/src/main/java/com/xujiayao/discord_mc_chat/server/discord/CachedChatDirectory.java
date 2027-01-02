@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Builds a display directory from cached members visible to the bound channel.
+ * Builds the local display dictionary from cached entries visible in the bound channel.
  *
  * @author Xujiayao
  */

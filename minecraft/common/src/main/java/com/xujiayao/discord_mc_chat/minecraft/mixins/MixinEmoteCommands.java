@@ -13,6 +13,8 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 import java.util.function.Consumer;
 
 /**
+ * Tracks the resolved action sent by the vanilla me command.
+ *
  * @author Xujiayao
  */
 @Mixin(EmoteCommands.class)

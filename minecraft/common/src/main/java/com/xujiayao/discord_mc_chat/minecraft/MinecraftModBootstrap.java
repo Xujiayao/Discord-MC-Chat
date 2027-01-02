@@ -4,7 +4,7 @@ import com.xujiayao.discord_mc_chat.DMCC;
 import com.xujiayao.discord_mc_chat.minecraft.events.MinecraftEventHandler;
 
 /**
- * Platform-independent mod entry point shared by the Fabric and NeoForge entry points.
+ * Registers the shared Minecraft integration for both server loaders.
  *
  * @author Xujiayao
  */

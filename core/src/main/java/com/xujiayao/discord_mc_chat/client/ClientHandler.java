@@ -44,7 +44,7 @@ import java.util.concurrent.TimeoutException;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
- * Handles hub messages for one client connection.
+ * Handles login, session updates and requests received from the hub.
  *
  * @author Xujiayao
  */

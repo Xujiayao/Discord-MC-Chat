@@ -15,8 +15,9 @@ import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 /**
- * Observe the execution of a resolved command message, not the original command input. The
- * resolver may run the callback asynchronously. Bind here, not while registering the callback.
+ * Tracks the original execution and completion of a resolved command broadcast.
+ *
+ * @author Xujiayao
  */
 public final class CommandBroadcast {
 

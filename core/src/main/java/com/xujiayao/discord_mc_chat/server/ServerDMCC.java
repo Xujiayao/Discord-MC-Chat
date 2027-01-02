@@ -15,6 +15,8 @@ import java.util.concurrent.Executors;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
+ * Manages the hub's Discord, networking and monitoring services.
+ *
  * @author Xujiayao
  */
 public final class ServerDMCC {

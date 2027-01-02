@@ -17,6 +17,8 @@ import java.util.Collection;
 import java.util.function.Consumer;
 
 /**
+ * Observes explicitly all-player messages after vanilla target resolution.
+ *
  * @author Xujiayao
  */
 @Mixin(MsgCommand.class)

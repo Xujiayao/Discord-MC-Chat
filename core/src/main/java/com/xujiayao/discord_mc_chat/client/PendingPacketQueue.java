@@ -19,9 +19,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
- * One bounded FIFO survives a reconnect or reload. Public chat always goes through it, even when
- * connected: a new message must not overtake the replay. Other activity uses it only as a fallback.
- * A write is not a remote receipt; retries preserve the original event ID and never ask for a ping.
+ * Orders outbound chat and buffers eligible packets across reconnects to the same destination.
  *
  * @author Xujiayao
  */
@@ -182,8 +180,10 @@ public final class PendingPacketQueue {
 	}
 
 	// The token does not keep a disconnected Channel alive while the queue is offline.
+	/** A queued packet with its original session and enqueue time. */
 	private record Entry(Packet packet, Object session, long createdNanos) {}
 
+	/** Owns writes from the current queue head to one authenticated channel. */
 	private static final class Writer {
 		private final Channel channel;
 		private final Object session = new Object();

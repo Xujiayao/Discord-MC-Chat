@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 /**
- * Routes packets between the hub and its named game-server connections.
+ * Tracks connected game servers and routes packets and status requests.
  *
  * @author Xujiayao
  */

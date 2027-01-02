@@ -6,7 +6,11 @@ import java.util.Locale;
 import java.util.Properties;
 import java.util.regex.Pattern;
 
-/** Diagnostic provenance, never a version or an authentication requirement. */
+/**
+ * Identifies the source revision of a build for diagnostics.
+ *
+ * @author Xujiayao
+ */
 public record BuildInfo(String commit, boolean dirty) {
 	private static final Pattern OBJECT_ID = Pattern.compile("[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?");
 	public static final BuildInfo UNKNOWN = new BuildInfo(null, false);

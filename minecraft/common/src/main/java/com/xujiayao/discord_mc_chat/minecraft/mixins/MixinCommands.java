@@ -12,6 +12,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
+ * Registers DMCC after vanilla commands on startup and resource reload.
+ *
  * @author Xujiayao
  */
 @Mixin(Commands.class)

@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
- * Mirrors the standalone process log and reports forwarding status to its Discord console.
+ * Mirrors the current hub log to its Discord console channel.
  *
  * @author Xujiayao
  */

@@ -20,6 +20,8 @@ import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 import static com.xujiayao.discord_mc_chat.Constants.YAML_MAPPER;
 
 /**
+ * Loads the mode-specific configuration and publishes validated settings.
+ *
  * @author Xujiayao
  */
 public final class ConfigManager {

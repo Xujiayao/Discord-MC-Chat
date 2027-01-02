@@ -57,7 +57,7 @@ import java.util.regex.Pattern;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
- * Authenticates one game-server connection and dispatches its inbound packets.
+ * Authenticates one game server and handles its packets on the hub.
  *
  * @author Xujiayao
  */

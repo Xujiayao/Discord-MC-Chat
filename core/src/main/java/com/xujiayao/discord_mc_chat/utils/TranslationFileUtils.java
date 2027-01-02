@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 /**
- * Reads Minecraft language JSON files from translation archives (mod JARs and resource packs).
+ * Loads Minecraft language files from mod and resource pack archives.
  *
  * @author Xujiayao
  */

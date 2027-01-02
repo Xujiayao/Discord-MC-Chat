@@ -13,7 +13,7 @@ import org.slf4j.spi.MDCAdapter;
 import org.slf4j.spi.SLF4JServiceProvider;
 
 /**
- * slf4j-simple's implementation of {@link SLF4JServiceProvider}.
+ * Registers DMCC's logging backend through the SLF4J service provider interface.
  *
  * @author Xujiayao
  */

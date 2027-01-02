@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.ObjIntConsumer;
 
 /**
- * Combines saved statistics with the current values of online players.
+ * Ranks players by a Minecraft statistic.
  *
  * @author Xujiayao
  */

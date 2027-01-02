@@ -8,10 +8,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Core events for communication between DMCC Core and Minecraft-specific implementations.
- * <p>
- * These events decouple the core command layer from any Minecraft-specific APIs.
- * Handlers for these events are registered in the Minecraft module (MinecraftEventHandler).
+ * Defines events exchanged between the core and the Minecraft integration.
  *
  * @author Xujiayao
  */

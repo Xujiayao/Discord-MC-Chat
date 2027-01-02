@@ -17,9 +17,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Execute command implementation (standalone only).
- * Forwards DMCC commands to connected clients.
- * Results are sent via each client's webhook in the Discord channel.
+ * Delegates a DMCC command to connected game servers.
  *
  * @author Xujiayao
  */

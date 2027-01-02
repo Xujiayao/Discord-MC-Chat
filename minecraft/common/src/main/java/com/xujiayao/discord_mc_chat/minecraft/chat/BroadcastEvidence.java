@@ -4,8 +4,13 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
 
-/** One synchronous player broadcast, not a log/packet classifier. Any contradictory evidence is final. */
+/**
+ * Tracks one standard player broadcast. Any conflicting observation permanently rejects the attempt.
+ *
+ * @author Xujiayao
+ */
 final class BroadcastEvidence {
+	/** Progress through the standard player broadcast. */
 	private enum Phase { FILTERED, ARMED, PLAYER, ROUTED, LOOP, FINISHED, COMPLETE, INVALID }
 
 	private Phase phase;

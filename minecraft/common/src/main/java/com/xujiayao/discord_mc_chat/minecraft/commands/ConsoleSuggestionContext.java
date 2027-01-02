@@ -27,7 +27,7 @@ import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
- * Supplies registry and world context for a remote console with no attached player.
+ * Supplies Minecraft registry and server data for non-player command suggestions.
  *
  * @author Xujiayao
  */

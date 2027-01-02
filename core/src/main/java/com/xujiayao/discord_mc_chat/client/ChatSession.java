@@ -7,7 +7,11 @@ import io.netty.channel.Channel;
 
 import java.util.concurrent.TimeUnit;
 
-/** Published atomically even when login precedes the Minecraft event subscriptions. */
+/**
+ * Publishes the active connection, route and immutable chat settings as one snapshot.
+ *
+ * @author Xujiayao
+ */
 public final class ChatSession {
 	private static final long DIRECTORY_LIFETIME = TimeUnit.SECONDS.toNanos(90);
 	private static final State EMPTY = new State(new Object(), null, "", false, false, false, LocalRenderProfile.plain(0), 0);
@@ -15,6 +19,7 @@ public final class ChatSession {
 
 	private ChatSession() {}
 
+	/** Immutable session snapshot captured by a chat attempt. */
 	public record State(Object owner, Channel channel, String route, boolean publish, boolean notifySource, boolean personalFilters,
 						LocalRenderProfile profile, long updated) {
 		public LocalRenderProfile rendering() {

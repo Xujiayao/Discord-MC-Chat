@@ -29,7 +29,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Central registry and dispatcher for DMCC commands.
+ * Registers commands for the active mode and dispatches authorized requests.
  *
  * @author Xujiayao
  */

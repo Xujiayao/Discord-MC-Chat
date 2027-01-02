@@ -21,7 +21,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Info command implementation.
+ * Combines process, Discord and game server status for the caller.
  *
  * @author Xujiayao
  */

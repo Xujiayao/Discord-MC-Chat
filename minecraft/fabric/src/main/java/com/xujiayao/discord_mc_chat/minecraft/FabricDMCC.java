@@ -3,7 +3,7 @@ package com.xujiayao.discord_mc_chat.minecraft;
 import net.fabricmc.api.DedicatedServerModInitializer;
 
 /**
- * The Fabric entry point, declared in {@code fabric.mod.json}.
+ * Initializes DMCC on Fabric dedicated servers.
  *
  * @author Xujiayao
  */

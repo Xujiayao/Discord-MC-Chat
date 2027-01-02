@@ -3,7 +3,7 @@ package com.xujiayao.discord_mc_chat.logging;
 import org.slf4j.LoggerFactory;
 
 /**
- * A simple logger wrapper around SLF4J for consistency between Minecraft and Standalone environments.
+ * Provides the DMCC logging API for game servers and the standalone hub.
  *
  * @author Xujiayao
  */

@@ -8,8 +8,7 @@ import com.xujiayao.discord_mc_chat.standalone.TerminalManager;
 import com.xujiayao.discord_mc_chat.utils.LogFileUtils;
 
 /**
- * Log command implementation.
- * Retrieves log files and sends them to the sender.
+ * Retrieves a log file for an authorized caller.
  *
  * @author Xujiayao
  */

@@ -11,7 +11,7 @@ import java.util.concurrent.Executors;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
- * Owns one game server's connection and outbound queue generation.
+ * Connects a game server to the hub and owns its outbound queue generation.
  *
  * @author Xujiayao
  */

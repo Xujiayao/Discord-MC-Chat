@@ -28,7 +28,7 @@ import static com.xujiayao.discord_mc_chat.Constants.JSON_MAPPER;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
- * Checks the release manifest and announces compatible updates.
+ * Selects compatible releases and schedules update notifications.
  *
  * @author Xujiayao
  */

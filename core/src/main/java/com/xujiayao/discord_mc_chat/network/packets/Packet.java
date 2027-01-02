@@ -4,6 +4,8 @@ import java.io.Serial;
 import java.io.Serializable;
 
 /**
+ * Base type for serializable DMCC protocol messages.
+ *
  * @author Xujiayao
  */
 public abstract class Packet implements Serializable {

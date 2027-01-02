@@ -8,25 +8,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Holds the players that DMCC keeps in place until they link a Discord account.
- * <p>
- * A frozen player has every movement and interaction packet dropped by the mixin on
- * {@code ServerGamePacketListenerImpl}, and is pulled back to the position they were frozen at.
- * Chat and commands are deliberately left alone: a frozen player must still be able to ask for help,
- * run {@code /dmcc link} and read the reply that tells them what to do.
- * <p>
- * Frozen players are also made invulnerable for as long as they are held, so monsters neither pick
- * them as a target nor hurt them. Their game mode is never touched: servers do not all default to
- * survival, and a frozen player must not be moved in or out of a game mode by DMCC.
- * <p>
- * That flag is not private state: {@code Entity} saves it into the player data as the
- * {@code Invulnerable} tag and reads it back on the next login, so a release that is missed (a crash
- * or a save while the player is still held) would leave the player untouchable forever. It is
- * therefore always put back when the player is released or leaves, and cleared once more on join in
- * case an earlier build left it behind.
- * <p>
- * The whole state is in memory and disappears with the server process, which is the point: the
- * decision is taken per join, and a DMCC server that is not reachable never freezes anyone.
+ * Restricts unlinked players while preserving their pre-freeze invulnerability during normal release.
  *
  * @author Xujiayao
  */

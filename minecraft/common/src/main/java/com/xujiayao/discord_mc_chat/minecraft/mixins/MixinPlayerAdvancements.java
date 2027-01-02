@@ -13,6 +13,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
+ * Reports completed advancements that qualify for announcements.
+ *
  * @author Xujiayao
  */
 @Mixin(PlayerAdvancements.class)

@@ -14,7 +14,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.function.Predicate;
 
-/** A cancelled command broadcast can return normally without reaching the inner player loop. */
+/**
+ * Tracks completion of the inner broadcast for resolved commands.
+ *
+ * @author Xujiayao
+ */
 @Mixin(PlayerList.class)
 final class MixinCommandBroadcast {
 

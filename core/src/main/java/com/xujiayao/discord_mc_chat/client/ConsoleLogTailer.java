@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
- * Forwards Minecraft console batches to the current DMCC server.
+ * Forwards the game server log in batches across reconnects.
  *
  * @author Xujiayao
  */

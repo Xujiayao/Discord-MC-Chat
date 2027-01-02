@@ -13,6 +13,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
+ * Holds shared runtime flags, build identity and serialization settings.
+ *
  * @author Xujiayao
  */
 public final class Constants {

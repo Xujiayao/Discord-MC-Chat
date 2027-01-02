@@ -9,8 +9,7 @@ import java.io.ObjectOutputStream;
 import java.io.Serializable;
 
 /**
- * A simple encoder that serializes Java objects into ByteBuf.
- * Replaces the deprecated Netty ObjectEncoder.
+ * Serializes an outbound DMCC packet into a Netty buffer.
  *
  * @author Xujiayao
  */

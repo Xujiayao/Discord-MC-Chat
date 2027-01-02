@@ -9,6 +9,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
+ * Publishes game server startup and shutdown events.
+ *
  * @author Xujiayao
  */
 @Mixin(MinecraftServer.class)

@@ -6,7 +6,7 @@ import com.xujiayao.discord_mc_chat.commands.CommandSender;
 import com.xujiayao.discord_mc_chat.config.I18nManager;
 
 /**
- * Reload command implementation.
+ * Restarts DMCC with the current configuration files.
  *
  * @author Xujiayao
  */

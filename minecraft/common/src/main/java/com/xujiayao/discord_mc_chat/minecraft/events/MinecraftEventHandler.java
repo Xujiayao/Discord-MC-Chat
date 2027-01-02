@@ -62,7 +62,7 @@ import java.util.concurrent.TimeUnit;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
- * Routes Minecraft lifecycle events and chat between the game and DMCC.
+ * Connects Minecraft lifecycle and player events to the DMCC core.
  *
  * @author Xujiayao
  */

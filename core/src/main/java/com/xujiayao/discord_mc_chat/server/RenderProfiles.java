@@ -18,7 +18,11 @@ import java.util.function.Predicate;
 
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
-/** One hub-wide, read-only snapshot. Login never waits for JDA or the account store. */
+/**
+ * Refreshes the hub's display snapshot independently of game server login.
+ *
+ * @author Xujiayao
+ */
 final class RenderProfiles {
 	private static final LocalRenderProfile DISABLED = LocalRenderProfile.plain(0);
 	private static volatile LocalRenderProfile current = DISABLED;

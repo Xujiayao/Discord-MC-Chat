@@ -7,7 +7,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/** Immutable, presentation-only data. In particular, there are no account IDs or notification grants. */
+/**
+ * Carries display settings and aliases without account IDs or notification permissions.
+ *
+ * @author Xujiayao
+ */
 public record LocalRenderProfile(int mask, String language, String zoneId, String linkHover,
 								 Map<String, Alias> aliases, Set<String> emojis) implements Serializable {
 	@Serial
@@ -21,6 +25,7 @@ public record LocalRenderProfile(int mask, String language, String zoneId, Strin
 	public static final int TIMESTAMPS = 32;
 	public static final int ALL = 63;
 
+	/** A display name and color shared with game servers. */
 	public record Alias(String displayName, String color) implements Serializable {
 		@Serial
 		private static final long serialVersionUID = 1L;

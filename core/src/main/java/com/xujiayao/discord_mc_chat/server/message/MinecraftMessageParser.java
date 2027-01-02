@@ -37,7 +37,7 @@ import java.util.regex.Pattern;
 import static com.xujiayao.discord_mc_chat.server.message.MessageTemplateRenderer.template;
 
 /**
- * Parses Minecraft text into Discord content and styled Minecraft segments.
+ * Renders Minecraft text for local display, connected servers and Discord.
  *
  * @author Xujiayao
  */
@@ -258,6 +258,7 @@ public final class MinecraftMessageParser {
 		return parseForMinecraft(source, ChatLinks.scan(source), new LocalDirectory(profile), options);
 	}
 
+	/** Formatting switches for the current rendering direction. */
 	private record BodyOptions(boolean mentions, boolean customEmojis, boolean unicodeEmojis, boolean markdown,
 	                           boolean hyperlinks, Timing timing, String linkHover) {
 	}
@@ -708,6 +709,7 @@ public final class MinecraftMessageParser {
 		return Character.isLetterOrDigit(ch) || ch == '_';
 	}
 
+	/** Kind of Discord target matched by an alias. */
 	private enum MentionType {
 		USER,
 		ROLE,
@@ -725,19 +727,23 @@ public final class MinecraftMessageParser {
 	) {
 	}
 
+	/** A Discord identity and the linked players it can notify. */
 	private record MentionTarget(MentionType type, String id, String displayName, String color,
 	                             List<String> linkedMinecraftUuids) {
 	}
 
+	/** The resolved target and exclusive end of a mention. */
 	private record MentionMatch(MentionTarget target, int endExclusive) {
 	}
 
+	/** Provides aliases and emoji names during text rendering. */
 	private interface BodyDirectory {
 		MentionMatch match(String text, int start);
 
 		boolean hasEmoji(String name, String alias);
 	}
 
+	/** Reads display data from the current server profile. */
 	private record LocalDirectory(LocalRenderProfile profile) implements BodyDirectory {
 		@Override
 		public MentionMatch match(String text, int start) {
@@ -763,6 +769,7 @@ public final class MinecraftMessageParser {
 		}
 	}
 
+	/** Holds lazily resolved names and targets for one message. */
 	private static final class MentionContext implements BodyDirectory {
 		private final Set<String> mentionedPlayerUuids = new HashSet<>();
 		private final Map<String, List<String>> linkedByDiscordId = new HashMap<>();

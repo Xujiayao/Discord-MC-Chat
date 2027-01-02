@@ -1,7 +1,7 @@
 package com.xujiayao.discord_mc_chat.commands;
 
 /**
- * Interface representing a DMCC command, with arguments support.
+ * Describes a DMCC command, its arguments and execution entry point.
  *
  * @author Xujiayao
  */

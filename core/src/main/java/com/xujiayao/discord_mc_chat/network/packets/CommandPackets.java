@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Carries commands, suggestions, status snapshots and account actions between hub and game server.
+ * Defines command, completion, status and account-linking requests and responses.
  *
  * @author Xujiayao
  */

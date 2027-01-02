@@ -35,7 +35,7 @@ import java.util.stream.Stream;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
- * Publishes Minecraft translations from vanilla, mods, data packs and resource packs.
+ * Builds the game translation table from vanilla, mods, data packs and resource packs.
  *
  * @author Xujiayao
  */

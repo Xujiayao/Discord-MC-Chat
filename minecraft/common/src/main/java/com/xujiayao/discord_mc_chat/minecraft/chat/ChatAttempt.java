@@ -22,7 +22,11 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-/** Only active inside a vanilla player chat continuation. Never classify unrelated system/command traffic. */
+/**
+ * Associates a filtered player chat callback with its broadcast and visible recipients.
+ *
+ * @author Xujiayao
+ */
 public final class ChatAttempt {
 	private static final ScopedValue<ChatAttempt> CURRENT = ScopedValue.newInstance();
 	private static final NoticeWindow<ServerGamePacketListenerImpl> NOTICES = new NoticeWindow<>(System::nanoTime);

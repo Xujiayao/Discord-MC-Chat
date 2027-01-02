@@ -16,10 +16,7 @@ import static com.xujiayao.discord_mc_chat.Constants.JSON_MAPPER;
 import static com.xujiayao.discord_mc_chat.Constants.YAML_MAPPER;
 
 /**
- * JSON utility class that wraps Jackson operations.
- * <p>
- * Uses the YAML_MAPPER from Constants for JSON processing to support # comments in JSON (BlazeAndCaves).
- * Translation-resource input is normalized before parsing to tolerate legacy translation resources.
+ * Reads Minecraft statistics and translation resources with support for legacy JSON syntax.
  *
  * @author Xujiayao
  */

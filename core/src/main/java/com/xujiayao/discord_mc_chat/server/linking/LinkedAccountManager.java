@@ -17,7 +17,7 @@ import java.util.function.Function;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
- * Coordinates persistent account links and OP synchronization.
+ * Stores Discord-to-Minecraft links, maintains the UUID index and persists changes.
  *
  * @author Xujiayao
  */

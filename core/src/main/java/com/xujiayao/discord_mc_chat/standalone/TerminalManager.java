@@ -17,8 +17,7 @@ import java.util.stream.Stream;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
- * Handles interactive terminal commands for standalone mode. The terminal listener thread lives for the
- * whole JVM and is not shut down during a reload.
+ * Reads interactive commands and stores remote attachments for the standalone hub.
  *
  * @author Xujiayao
  */

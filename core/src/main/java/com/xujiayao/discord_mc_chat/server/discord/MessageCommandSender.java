@@ -5,7 +5,7 @@ import net.dv8tion.jda.api.events.message.MessageReceivedEvent;
 import net.dv8tion.jda.api.utils.FileUpload;
 
 /**
- * Command sender for text-channel messages that trigger DMCC commands.
+ * Replies to commands entered in a game server's Discord console channel.
  *
  * @author Xujiayao
  */

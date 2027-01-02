@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Utilities for splitting long messages into Discord-safe code blocks.
+ * Splits command output into Discord messages with balanced code fences.
  *
  * @author Xujiayao
  */

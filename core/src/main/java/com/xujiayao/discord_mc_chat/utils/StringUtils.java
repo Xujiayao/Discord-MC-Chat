@@ -5,7 +5,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Formats translated text and escapes control characters for logging.
+ * Formats placeholders and escapes control characters for display.
  *
  * @author Xujiayao
  */

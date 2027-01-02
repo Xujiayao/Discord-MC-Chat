@@ -32,7 +32,7 @@ import static com.xujiayao.discord_mc_chat.server.message.MessageTemplateRendere
 import static com.xujiayao.discord_mc_chat.server.message.MessageTemplateRenderer.template;
 
 /**
- * Parses Discord messages and events into styled Minecraft segments.
+ * Renders Discord messages, references and interactions as Minecraft text segments.
  *
  * @author Xujiayao
  */
@@ -539,6 +539,7 @@ public final class DiscordMessageParser {
 		return out.toString();
 	}
 
+	/** A range of the original Discord text. */
 	private interface Span {
 		int start();
 
@@ -1135,9 +1136,11 @@ public final class DiscordMessageParser {
 		return text.substring(0, maxLen);
 	}
 
+	/** A token range and its rendered segment. */
 	private record TokenSpan(int start, int end, TextSegment segment) implements Span {
 	}
 
+	/** A formatted range or pre-rendered code block. */
 	private record MarkdownSpan(int start, int end, String innerText, List<TextSegment> codeBlockSegments) implements Span {
 	}
 }

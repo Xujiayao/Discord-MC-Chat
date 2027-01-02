@@ -10,10 +10,7 @@ import com.xujiayao.discord_mc_chat.server.discord.NicknameSyncManager;
 import com.xujiayao.discord_mc_chat.server.linking.LinkedAccountManager;
 
 /**
- * Unlink command implementation supporting both MC-side and Discord-side workflows.
- * <p>
- * <b>Minecraft side:</b> Unlinks the executing player's Minecraft account.
- * <b>Discord side:</b> Unlinks all Minecraft accounts associated with the Discord user.
+ * Removes one Minecraft link or all links belonging to a Discord user.
  *
  * @author Xujiayao
  */

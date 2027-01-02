@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Update command implementation.
+ * Checks for a compatible release locally or through the hub.
  *
  * @author Xujiayao
  */

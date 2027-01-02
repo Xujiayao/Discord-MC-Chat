@@ -1,7 +1,7 @@
 package com.xujiayao.discord_mc_chat.commands;
 
 /**
- * Represents an entity that can send commands to DMCC.
+ * Supplies the caller's permissions and receives command replies.
  *
  * @author Xujiayao
  */

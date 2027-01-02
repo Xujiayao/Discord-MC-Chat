@@ -18,8 +18,9 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * A bounded, visit-order description of a component tree. Translation parameters, items, tooltips and
- * other nonliteral contents stay opaque. A shared empty root is never an identity token.
+ * Tracks component contents in display order within bounded traversal and editing budgets.
+ *
+ * @author Xujiayao
  */
 final class BodyLayout {
 	private static final int MAX_NODES = 256;
@@ -28,6 +29,7 @@ final class BodyLayout {
 	private static final int MAX_RUNS = 512;
 	private static final int MAX_OUTPUT = 16384;
 
+	/** A component payload with its text, editability and optional entity identity. */
 	private record Part(ComponentContents contents, String literal, boolean locked, UUID entity) {
 		boolean sameContent(Part other) {
 			if (contents == other.contents) return true;

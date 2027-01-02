@@ -5,6 +5,8 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
+ * Detects the Minecraft runtime and reads game and DMCC version metadata.
+ *
  * @author Xujiayao
  */
 public final class EnvironmentUtils {

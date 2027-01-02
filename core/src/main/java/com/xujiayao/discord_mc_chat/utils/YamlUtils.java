@@ -13,7 +13,7 @@ import static com.xujiayao.discord_mc_chat.Constants.JSON_MAPPER;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
- * Validates YAML documents against the bundled template for their mode or language.
+ * Validates YAML structure, versions and required settings against the selected template.
  *
  * @author Xujiayao
  */

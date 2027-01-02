@@ -13,6 +13,8 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 import java.util.function.Consumer;
 
 /**
+ * Observes resolved announcements from the vanilla say command.
+ *
  * @author Xujiayao
  */
 @Mixin(SayCommand.class)

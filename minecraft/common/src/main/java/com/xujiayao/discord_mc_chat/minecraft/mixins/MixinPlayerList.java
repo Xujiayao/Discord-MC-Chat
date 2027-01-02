@@ -18,6 +18,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.function.Predicate;
 
 /**
+ * Tracks player joins, departures and the standard chat recipient loop.
+ *
  * @author Xujiayao
  */
 @Mixin(PlayerList.class)

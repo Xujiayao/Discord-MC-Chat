@@ -13,6 +13,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
+ * Applies the account linking gate before the player enters the world.
+ *
  * @author Xujiayao
  */
 @Mixin(ServerLoginPacketListenerImpl.class)

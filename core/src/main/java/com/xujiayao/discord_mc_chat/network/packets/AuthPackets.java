@@ -6,6 +6,8 @@ import com.xujiayao.discord_mc_chat.network.message.LocalRenderProfile;
 import java.io.Serial;
 
 /**
+ * Defines the hub handshake, authentication and login results.
+ *
  * @author Xujiayao
  */
 public final class AuthPackets {

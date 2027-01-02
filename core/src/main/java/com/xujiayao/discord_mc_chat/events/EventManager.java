@@ -10,7 +10,7 @@ import java.util.function.Consumer;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
- * A simple event manager to handle event handling and posting.
+ * Dispatches events synchronously to subscribers of the exact event class.
  *
  * @author Xujiayao
  */

@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Signals completion of a dedicated server resource reload.
+ * Reports completion of the server resource reload future.
  *
  * @author Xujiayao
  */

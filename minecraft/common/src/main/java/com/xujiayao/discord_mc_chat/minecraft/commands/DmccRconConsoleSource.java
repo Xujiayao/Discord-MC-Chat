@@ -6,7 +6,7 @@ import net.minecraft.server.rcon.RconConsoleSource;
 import org.jspecify.annotations.NonNull;
 
 /**
- * Collects remote command output with one line per message.
+ * Captures Minecraft console command output for a remote caller.
  *
  * @author Xujiayao
  */

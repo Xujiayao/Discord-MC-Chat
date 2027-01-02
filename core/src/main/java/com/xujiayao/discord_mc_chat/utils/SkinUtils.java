@@ -7,8 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
 /**
- * Helpers for turning a Minecraft profile's signed `textures` property into the texture hash accepted by
- * avatar services such as mc-heads.net.
+ * Extracts a Minecraft skin texture ID from the profile's textures property.
  *
  * @author Xujiayao
  */

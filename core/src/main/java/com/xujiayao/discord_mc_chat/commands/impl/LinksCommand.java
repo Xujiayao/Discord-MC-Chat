@@ -13,10 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Links command implementation that displays all currently linked accounts.
- * <p>
- * Available in single_server and standalone modes (where Server is running).
- * Display names are resolved at query time; if resolution fails, raw IDs are shown.
+ * Lists account links grouped by Discord user.
  *
  * @author Xujiayao
  */

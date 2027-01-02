@@ -16,7 +16,7 @@ import java.util.zip.GZIPInputStream;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
- * Utility class for reading and listing log files.
+ * Lists and reads log files under the configured size limit.
  *
  * @author Xujiayao
  */

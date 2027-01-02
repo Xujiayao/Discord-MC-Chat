@@ -32,6 +32,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
+ * Manages the hub connection, login timeout and reconnect schedule.
+ *
  * @author Xujiayao
  */
 final class NettyClient {

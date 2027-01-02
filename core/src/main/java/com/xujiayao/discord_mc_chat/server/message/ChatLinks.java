@@ -7,8 +7,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Locate opaque HTTP(S) spans before either destination interprets mentions or formatting. Offsets
- * always refer to the original UTF-16 string. Invalid targets stay opaque but are never clickable.
+ * Locates protected link ranges in UTF-16 text before formatting and mention parsing.
+ *
+ * @author Xujiayao
  */
 final class ChatLinks {
 	// Excluding both brackets from the label prevents repeated rescans of a long run of '['.
@@ -19,6 +20,7 @@ final class ChatLinks {
 	private ChatLinks() {
 	}
 
+	/** A link range with its original label and target. */
 	record Span(int start, int end, String label, String target) {
 	}
 
