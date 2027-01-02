@@ -227,7 +227,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 							NicknameSyncManager.syncForDiscordUser(discordId);
 						} else {
 							DiscordManager.resolveDiscordUserNameAsync(discordId).thenAccept(name -> {
-								if (ctx.channel().isActive()) {
+								if (NetworkManager.isCurrent(clientName, ctx.channel())) {
 									ctx.writeAndFlush(new CommandPackets.Link.ResponsePacket(p.minecraftUuid, null, true, name, false));
 								}
 							});
@@ -251,7 +251,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 					NicknameSyncManager.syncForDiscordUser(discordId);
 					DiscordManager.resolveDiscordUserNameAsync(discordId).thenAccept(name -> {
 						LOGGER.info(I18nManager.getDmccTranslation("linking.manager.unlinked_minecraft", p.playerName, p.minecraftUuid, name, discordId));
-						if (ctx.channel().isActive()) {
+						if (NetworkManager.isCurrent(clientName, ctx.channel())) {
 							ctx.writeAndFlush(new CommandPackets.Unlink.ResponsePacket(p.minecraftUuid, true, name));
 						}
 					});

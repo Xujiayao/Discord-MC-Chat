@@ -16,7 +16,9 @@ class MinecraftServerInfoTest {
 	@Test void simultaneousReadersCanAnnotateTheirOwnPacket() {
 		var sample = new MinecraftServerInfo.Sample(2, 20, Map.of("A", 5, "B", 10), 20, 15);
 		var first = sample.packet("SMP", "26.4.1", 11);
-		first.connectionLatencyMillis = 120;
+		var measured = new com.xujiayao.discord_mc_chat.network.packets.CommandPackets.Info.ResponsePacket(5, "SMP", 120, first);
+		assertEquals(120, measured.connectionLatencyMillis);
+		assertEquals(-1, first.connectionLatencyMillis);
 		var second = sample.packet("CMP", "26.4.1", 12);
 		assertEquals(-1, second.connectionLatencyMillis);
 		assertEquals(12, second.playersEverJoined);

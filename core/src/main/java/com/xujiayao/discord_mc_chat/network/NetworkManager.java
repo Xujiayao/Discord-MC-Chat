@@ -140,7 +140,7 @@ public final class NetworkManager {
 		return true;
 	}
 
-	static boolean isCurrent(String name, Channel channel) {
+	public static boolean isCurrent(String name, Channel channel) {
 		Connection client = clients.get(name);
 		return client != null && client.channel() == channel && channel.isActive();
 	}
