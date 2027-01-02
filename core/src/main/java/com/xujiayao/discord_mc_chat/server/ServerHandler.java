@@ -31,6 +31,7 @@ import com.xujiayao.discord_mc_chat.server.linking.LinkedAccountManager;
 import com.xujiayao.discord_mc_chat.server.linking.OpSyncManager;
 import com.xujiayao.discord_mc_chat.server.linking.VerificationCodeManager;
 import com.xujiayao.discord_mc_chat.server.message.DiscordMessageParser;
+import com.xujiayao.discord_mc_chat.server.message.MessageTemplateRenderer;
 import com.xujiayao.discord_mc_chat.server.message.MinecraftMessageParser;
 import com.xujiayao.discord_mc_chat.update.UpdateCheckManager;
 import com.xujiayao.discord_mc_chat.utils.CryptUtils;
@@ -475,7 +476,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 			String displayName = packet.placeholders.getOrDefault("display_name", packet.placeholders.getOrDefault("player_name", "Unknown"));
 			message = (displayName + " " + rawAction).trim();
 		} else {
-			message = resolveMinecraftToDiscordMessage(lang, packet.placeholders);
+			message = MessageTemplateRenderer.minecraftEvent(lang, packet.placeholders);
 		}
 
 		MinecraftMessageParser.ParsedMessage parsed = MinecraftMessageParser.parseSystemMessage(message, true);
@@ -489,25 +490,6 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 		DiscordManager.clientBroadcast(sourceClientName, channelNode, lang, placeholders);
 
 		broadcastMinecraftRelay(packet, sourceClientName, relaySegments, echo, parsed, true, channelNode);
-	}
-
-	private String resolveMinecraftToDiscordMessage(String lang, Map<String, String> placeholders) {
-		JsonNode customMessages = I18nManager.getCustomMessages();
-		if (customMessages == null) {
-			return "";
-		}
-
-		String[] parts = ("minecraft_events." + lang).split("\\.");
-		JsonNode messageNode = customMessages;
-		for (String part : parts) {
-			messageNode = messageNode.path(part);
-		}
-
-		String message = messageNode.asString("");
-		for (Map.Entry<String, String> entry : placeholders.entrySet()) {
-			message = message.replace("{" + entry.getKey() + "}", entry.getValue());
-		}
-		return message;
 	}
 
 	private void broadcastMinecraftRelay(MinecraftEventPacket packet,

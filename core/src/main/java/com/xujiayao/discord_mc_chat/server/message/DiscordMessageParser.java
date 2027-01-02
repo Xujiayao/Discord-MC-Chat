@@ -23,18 +23,16 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
-import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static com.xujiayao.discord_mc_chat.server.message.MessageTemplateRenderer.render;
+import static com.xujiayao.discord_mc_chat.server.message.MessageTemplateRenderer.template;
+
 /**
- * Parses Discord messages into pre-built {@link TextSegment} lists for Minecraft rendering.
- * <p>
- * All parsing decisions are driven by the {@code message_parsing.discord_to_minecraft.*} config
- * switches. The server builds the full rich-text representation so that DMCC clients can
- * directly convert the segments into Minecraft Components without accessing Discord APIs
- * or custom_messages.
+ * Parses Discord messages and events into styled Minecraft segments.
  *
  * @author Xujiayao
  */
@@ -74,9 +72,6 @@ public final class DiscordMessageParser {
 	private static final Pattern SPOILER_URL_STRIP_PATTERN = Pattern.compile("[*_~`\\s]");
 	private static final List<String> MARKDOWN_DELIMITERS = List.of("***", "~~", "||", "**", "__", "*", "_");
 
-	// Matches the {message} placeholder inside custom_messages templates
-	private static final Pattern MESSAGE_PLACEHOLDER_PATTERN = Pattern.compile("\\{message}");
-
 	private static final int MAX_CONTENT_LINES = 6;
 	private static final int REPLY_TRUNCATE_LIMIT_WIDE = 20;
 	private static final int REPLY_TRUNCATE_LIMIT_NARROW = 40;
@@ -91,65 +86,23 @@ public final class DiscordMessageParser {
 	private DiscordMessageParser() {
 	}
 
-	/**
-	 * Custom messages are not loaded in {@code multi_server_client} mode, and stay unset when the
-	 * custom_messages file fails to load, so every template lookup must tolerate a null root.
-	 *
-	 * @return The template node at the given path, or null when custom messages are unavailable.
-	 */
-	private static JsonNode customMessageNode(String... path) {
-		JsonNode node = I18nManager.getCustomMessages();
-		if (node == null) {
-			return null;
-		}
-		for (String part : path) {
-			node = node.path(part);
-		}
-		return node;
-	}
-
 	public static List<TextSegment> buildChatSegments(Message message) {
 		Member member = message.getMember();
 		String effectiveName = member != null ? member.getEffectiveName() : message.getAuthor().getName();
 		String roleColor = getRoleColorHex(member);
 
 		String truncatedRaw = truncateMainRaw(message.getContentRaw());
-		boolean isMultiLine = truncatedRaw.contains("\n");
-
-		return buildTemplateSegments(
-				customMessageNode("minecraft_display", "user_message"),
-				text -> replacePlaceholders(text, effectiveName, roleColor),
-				color -> replacePlaceholders(color, effectiveName, roleColor),
-				(out, color, bold) -> {
-					if (isMultiLine) {
-						// YAML-style multi-line: a "|" marker followed by the newline-separated content
-						out.add(new TextSegment("|", bold, color));
-					}
-					List<TextSegment> contentSegments = parseMessageContent(message, truncatedRaw);
-					TextSegmentUtils.applyDefaultColor(contentSegments, color);
-					if (isMultiLine && !contentSegments.isEmpty()) {
-						contentSegments.getFirst().text = "\n" + contentSegments.getFirst().text;
-					}
-					out.addAll(contentSegments);
-				}
-		);
+		var values = discordValues(effectiveName, roleColor);
+		return render(template("minecraft_display", "user_message"), values, values,
+				parseMessageContent(message, truncatedRaw), truncatedRaw.contains("\n"));
 	}
 
 	public static List<TextSegment> buildCommandSegments(String effectiveName, String roleColor, String commandName) {
-		return buildTemplateSegments(
-				customMessageNode("discord_to_minecraft", "command"),
-				text -> text.replace("{effective_name}", effectiveName)
-						.replace("{role_color}", roleColor)
-						.replace("{command}", commandName),
-				color -> color.replace("{role_color}", roleColor),
-				null
-		);
+		return render(template("discord_to_minecraft", "command"),
+				Map.of("effective_name", effectiveName, "role_color", roleColor, "command", commandName),
+				Map.of("role_color", roleColor), null, false);
 	}
 
-	/**
-	 * Builds the notification line for a forwarded Discord message. The forwarded content itself is rendered
-	 * as a quoted reply by {@link #buildReplySegments(MessageSnapshot)} using the message snapshot.
-	 */
 	public static List<TextSegment> buildForwardedSegments(Message forwardedMessage) {
 		if (forwardedMessage == null) {
 			return List.of();
@@ -159,12 +112,7 @@ public final class DiscordMessageParser {
 		String effectiveName = member != null ? member.getEffectiveName() : forwardedMessage.getAuthor().getName();
 		String roleColor = getRoleColorHex(member);
 
-		return buildTemplateSegments(
-				customMessageNode("discord_to_minecraft", "forwarded"),
-				text -> replacePlaceholders(text, effectiveName, roleColor),
-				color -> replacePlaceholders(color, effectiveName, roleColor),
-				null
-		);
+		return render(template("discord_to_minecraft", "forwarded"), discordValues(effectiveName, roleColor), null);
 	}
 
 	public static List<TextSegment> buildReplySegments(Message referencedMessage) {
@@ -192,15 +140,7 @@ public final class DiscordMessageParser {
 		}
 		String forwardedAuthor = I18nManager.getDmccTranslation("discord.message_parser.forwarded_author");
 
-		return buildTemplateSegments(
-				customMessageNode("discord_to_minecraft", "response"),
-				text -> text.replace("{effective_name}", forwardedAuthor),
-				color -> color.replace("{role_color}", "gray"),
-				(out, color, bold) -> {
-					TextSegmentUtils.applyDefaultColor(refContentSegments, color);
-					out.addAll(refContentSegments);
-				}
-		);
+		return eventSegments("response", forwardedAuthor, "gray", refContentSegments);
 	}
 
 	public static List<TextSegment> buildReplySegments(String refName, String refRoleColor, Message contextMessage, String refRaw) {
@@ -212,33 +152,16 @@ public final class DiscordMessageParser {
 				? parseMessageContent(contextMessage, truncatedRaw)
 				: parseMessageContentWithoutMessage(truncatedRaw));
 
-		return buildTemplateSegments(
-				customMessageNode("discord_to_minecraft", "response"),
-				text -> text.replace("{effective_name}", refName),
-				color -> color.replace("{role_color}", refRoleColor),
-				(out, color, bold) -> {
-					TextSegmentUtils.applyDefaultColor(refContentSegments, color);
-					out.addAll(refContentSegments);
-				}
-		);
+		return eventSegments("response", refName, refRoleColor, refContentSegments);
 	}
 
 	public static List<TextSegment> buildReactionSegments(String reactorName, String roleColor, String emojiText) {
-		return buildTemplateSegments(
-				customMessageNode("discord_to_minecraft", "reaction"),
-				text -> text.replace("{effective_name}", reactorName).replace("{emoji}", emojiText),
-				color -> color.replace("{role_color}", roleColor),
-				null
-		);
+		return render(template("discord_to_minecraft", "reaction"), Map.of("effective_name", reactorName, "emoji", emojiText),
+				Map.of("role_color", roleColor), null, false);
 	}
 
 	public static List<TextSegment> buildEditNotificationSegments(String editorName, String roleColor) {
-		return buildTemplateSegments(
-				customMessageNode("discord_to_minecraft", "edit"),
-				text -> text.replace("{effective_name}", editorName),
-				color -> color.replace("{role_color}", roleColor),
-				null
-		);
+		return eventSegments("edit", editorName, roleColor, null);
 	}
 
 	public static List<TextSegment> buildEditedMessageSegments(Message message) {
@@ -247,68 +170,24 @@ public final class DiscordMessageParser {
 		String roleColor = getRoleColorHex(member);
 		List<TextSegment> contentSegments = parseMessageContent(message, truncateMainRaw(message.getContentRaw()));
 
-		return buildTemplateSegments(
-				customMessageNode("discord_to_minecraft", "edited_message"),
-				text -> text.replace("{effective_name}", effectiveName),
-				color -> color.replace("{role_color}", roleColor),
-				(out, color, bold) -> {
-					TextSegmentUtils.applyDefaultColor(contentSegments, color);
-					out.addAll(contentSegments);
-				}
-		);
+		return eventSegments("edited_message", effectiveName, roleColor, contentSegments);
 	}
 
 	public static List<TextSegment> buildDeleteSegments(String deleterName, String roleColor) {
-		return buildTemplateSegments(
-				customMessageNode("discord_to_minecraft", "delete"),
-				text -> text.replace("{effective_name}", deleterName),
-				color -> color.replace("{role_color}", roleColor),
-				null
-		);
+		return eventSegments("delete", deleterName, roleColor, null);
 	}
 
-	@FunctionalInterface
-	private interface MessageContentInserter {
-		void insert(List<TextSegment> segments, String color, boolean bold);
+	private static List<TextSegment> eventSegments(String key, String name, String roleColor, List<TextSegment> body) {
+		return render(template("discord_to_minecraft", key), Map.of("effective_name", name),
+				Map.of("role_color", roleColor), body, false);
 	}
 
-	/**
-	 * Builds the rendered segments of a custom_messages template array. Placeholders are replaced by
-	 * the given operators; a segment containing {@code {message}} is split around the placeholder and
-	 * its content is inserted by {@code contentInserter} (null when the template has no message body).
-	 */
-	private static List<TextSegment> buildTemplateSegments(JsonNode templateNode,
-	                                                       UnaryOperator<String> textReplacer,
-	                                                       UnaryOperator<String> colorReplacer,
-	                                                       MessageContentInserter contentInserter) {
-		List<TextSegment> segments = new ArrayList<>();
-		if (templateNode == null || !templateNode.isArray()) {
-			return segments;
-		}
-		for (JsonNode segNode : templateNode) {
-			String text = textReplacer.apply(segNode.path("text").asString(""));
-			boolean bold = segNode.path("bold").asBoolean(false);
-			String color = colorReplacer.apply(segNode.path("color").asString(""));
-
-			if (contentInserter == null || !text.contains("{message}")) {
-				segments.add(new TextSegment(text, bold, color));
-				continue;
-			}
-
-			String[] parts = MESSAGE_PLACEHOLDER_PATTERN.split(text, -1);
-			if (!parts[0].isEmpty()) {
-				segments.add(new TextSegment(parts[0], bold, color));
-			}
-			contentInserter.insert(segments, color, bold);
-			if (parts.length > 1 && !parts[1].isEmpty()) {
-				segments.add(new TextSegment(parts[1], bold, color));
-			}
-		}
-		return segments;
+	private static Map<String, String> discordValues(String name, String roleColor) {
+		return Map.of("server", "Discord", "server_color", "blue", "effective_name", name, "role_color", roleColor);
 	}
 
 	public static String getMentionNotificationText(String effectiveName) {
-		JsonNode mentionedNode = customMessageNode("minecraft_display", "mentioned");
+		JsonNode mentionedNode = template("minecraft_display", "mentioned");
 		String template = mentionedNode == null ? "" : mentionedNode.asString();
 		return template.replace("{effective_name}", effectiveName);
 	}
@@ -1235,22 +1114,6 @@ public final class DiscordMessageParser {
 		return false;
 	}
 
-	private static String replacePlaceholders(String text, String effectiveName, String roleColor) {
-		String serverName = getServerName();
-		String serverColor = getServerColor();
-
-		return text.replace("{server}", serverName)
-				.replace("{server_color}", serverColor)
-				.replace("{effective_name}", effectiveName)
-				.replace("{role_color}", roleColor);
-	}
-
-	/**
-	 * Gets the hex color string for a member's highest colored role.
-	 *
-	 * @param member The Discord member (may be null).
-	 * @return The hex color string (e.g. "#FF0000"), or "white" if no role color.
-	 */
 	public static String getRoleColorHex(Member member) {
 		if (member == null) {
 			return "white";
@@ -1260,14 +1123,6 @@ public final class DiscordMessageParser {
 			return "white";
 		}
 		return "#%06X".formatted(color.getRGB() & 0xFFFFFF);
-	}
-
-	private static String getServerName() {
-		return "Discord";
-	}
-
-	private static String getServerColor() {
-		return "blue";
 	}
 
 	private static String safeTruncate(String text, int maxLen) {

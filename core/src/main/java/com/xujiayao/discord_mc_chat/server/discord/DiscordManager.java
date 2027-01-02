@@ -5,6 +5,7 @@ import com.xujiayao.discord_mc_chat.config.I18nManager;
 import com.xujiayao.discord_mc_chat.config.ModeManager;
 import com.xujiayao.discord_mc_chat.server.linking.LinkedAccountManager;
 import com.xujiayao.discord_mc_chat.server.message.DiscordMessageParser;
+import com.xujiayao.discord_mc_chat.server.message.MessageTemplateRenderer;
 import com.xujiayao.discord_mc_chat.utils.ExecutorServiceUtils;
 import com.xujiayao.discord_mc_chat.utils.StringUtils;
 import net.dv8tion.jda.api.JDA;
@@ -505,7 +506,7 @@ public final class DiscordManager {
 			boolean fakeUserStyle = ConfigManager.getBoolean("discord.webhook.enable_fake_user_style");
 
 			String contentTemplate = node.path("disabled_fake_user_style").path(mode).asString("<{display_name}> {message}");
-			String content = replacePlaceholders(contentTemplate, placeholders);
+			String content = MessageTemplateRenderer.expand(contentTemplate, placeholders);
 
 			for (String line : content.split("\n")) {
 				LOGGER.info(sanitizeLineForLogging(line));
@@ -524,9 +525,9 @@ public final class DiscordManager {
 					usernamePlaceholders = new HashMap<>(placeholders);
 					usernamePlaceholders.put("display_name", emptyDisplayName);
 				}
-				String username = StringUtils.blankToDefault(replacePlaceholders(usernameTemplate, usernamePlaceholders),
+				String username = StringUtils.blankToDefault(MessageTemplateRenderer.expand(usernameTemplate, usernamePlaceholders),
 						emptyDisplayName);
-				content = replacePlaceholders(contentTemplate, placeholders);
+				content = MessageTemplateRenderer.expand(contentTemplate, placeholders);
 
 				String avatarUrl = resolveWebhookAvatarUrl(clientName, placeholders);
 				sendWebhookMessage(channel, username, avatarUrl, content);
@@ -957,14 +958,6 @@ public final class DiscordManager {
 		return configured != null && !configured.isBlank() && matchesChannelIdentifier(configured, channelId, channelName);
 	}
 
-	private static String replacePlaceholders(String template, Map<String, String> placeholders) {
-		String out = template;
-		for (Map.Entry<String, String> entry : placeholders.entrySet()) {
-			out = out.replace("{" + entry.getKey() + "}", entry.getValue() == null ? "" : entry.getValue());
-		}
-		return out;
-	}
-
 	private static String sanitizeLineForLogging(String line) {
 		// Escape underscores in :emoji: to prevent being treated as Markdown formatting
 		line = EMOJI_ALIAS_PATTERN.matcher(line).replaceAll(m -> m.group().replace("_", "\\\\_"));
@@ -1004,7 +997,7 @@ public final class DiscordManager {
 		}
 
 		String avatarTemplate = ConfigManager.getString("discord.webhook.avatar_url", "https://mc-heads.net/avatar/{player_name}");
-		return replacePlaceholders(avatarTemplate, placeholders);
+		return MessageTemplateRenderer.expand(avatarTemplate, placeholders);
 	}
 
 	public static void sendBotMessage(String channelIdentifier, String content) {
@@ -1195,20 +1188,8 @@ public final class DiscordManager {
 		if (channel == null) return;
 
 		try {
-			JsonNode customMessages = I18nManager.getCustomMessages();
-			if (customMessages == null) return;
-
-			String[] parts = ("minecraft_events." + lang).split("\\.");
-			JsonNode messageNode = customMessages;
-			for (String part : parts) {
-				messageNode = messageNode.path(part);
-			}
-
-			String message = messageNode.asString();
-
-			for (Map.Entry<String, String> entry : placeholders.entrySet()) {
-				message = message.replace("{" + entry.getKey() + "}", entry.getValue() == null ? "" : entry.getValue());
-			}
+			String message = MessageTemplateRenderer.minecraftEvent(lang, placeholders);
+			if (message.isBlank()) return;
 
 			if ("standalone".equals(ModeManager.getMode())) {
 				String avatarUrl = getClientAvatarUrl(clientName);

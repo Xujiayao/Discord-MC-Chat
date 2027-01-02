@@ -33,9 +33,10 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static com.xujiayao.discord_mc_chat.server.message.MessageTemplateRenderer.template;
+
 /**
- * Parses plain-text messages originating from Minecraft into Discord-ready message strings and
- * Minecraft-ready rich segments.
+ * Parses Minecraft text into Discord content and styled Minecraft segments.
  *
  * @author Xujiayao
  */
@@ -44,29 +45,10 @@ public final class MinecraftMessageParser {
 	private static final Pattern NOTIFICATION_WORD = Pattern.compile("@[A-Za-z0-9_]{1,32}+");
 	private static final Pattern DISCORD_ALIAS_EMOJI_PATTERN = Pattern.compile("(?<![A-Za-z0-9_]):([A-Za-z0-9_+\\-]+):(?![A-Za-z0-9_])");
 
-	private static final Pattern MESSAGE_PLACEHOLDER_PATTERN = Pattern.compile("\\{message}");
-
 	private static final List<String> MARKDOWN_DELIMITERS = List.of("***", "~~", "||", "**", "__", "*", "_");
 	private static final String QUOTE_COLOR = "gray";
 
 	private MinecraftMessageParser() {
-	}
-
-	/**
-	 * Custom messages are not loaded in {@code multi_server_client} mode, and stay unset when the
-	 * custom_messages file fails to load, so every template lookup must tolerate a null root.
-	 *
-	 * @return The template node at the given path, or null when custom messages are unavailable.
-	 */
-	private static JsonNode customMessageNode(String... path) {
-		JsonNode node = I18nManager.getCustomMessages();
-		if (node == null) {
-			return null;
-		}
-		for (String part : path) {
-			node = node.path(part);
-		}
-		return node;
 	}
 
 	public static ParsedMessage parseUserMessage(String raw, boolean parseForMinecraft) {
@@ -84,7 +66,7 @@ public final class MinecraftMessageParser {
 	}
 
 	public static String getMentionNotificationText(String senderDisplayName) {
-		JsonNode mentionedNode = customMessageNode("minecraft_display", "mentioned");
+		JsonNode mentionedNode = template("minecraft_display", "mentioned");
 		String template = mentionedNode == null ? "{effective_name} mentioned you!" : mentionedNode.asString("{effective_name} mentioned you!");
 		return template.replace("{effective_name}", senderDisplayName);
 	}
@@ -93,23 +75,11 @@ public final class MinecraftMessageParser {
 	                                                         String effectiveName,
 	                                                         String roleColor,
 	                                                         List<TextSegment> parsedMessageSegments) {
-		return buildTemplateSegments(
-				customMessageNode("minecraft_display", "user_message"),
-				serverName,
-				effectiveName,
-				roleColor,
-				parsedMessageSegments
-		);
+		return buildTemplateSegments(template("minecraft_display", "user_message"), serverName, effectiveName, roleColor, parsedMessageSegments);
 	}
 
 	public static List<TextSegment> buildSystemMessageSegments(String serverName, List<TextSegment> parsedMessageSegments) {
-		return buildTemplateSegments(
-				customMessageNode("minecraft_display", "system_message"),
-				serverName,
-				"",
-				"white",
-				parsedMessageSegments
-		);
+		return buildTemplateSegments(template("minecraft_display", "system_message"), serverName, "", "white", parsedMessageSegments);
 	}
 
 	public static List<TextSegment> buildEchoUserMessageSegments(String serverName,
@@ -117,24 +87,12 @@ public final class MinecraftMessageParser {
 	                                                             String roleColor,
 	                                                             List<TextSegment> parsedMessageSegments) {
 		String mode = ConfigManager.getString("mode", "single_server");
-		return buildTemplateSegments(
-				customMessageNode("echo_to_source", mode, "user_message"),
-				serverName,
-				effectiveName,
-				roleColor,
-				parsedMessageSegments
-		);
+		return buildTemplateSegments(template("echo_to_source", mode, "user_message"), serverName, effectiveName, roleColor, parsedMessageSegments);
 	}
 
 	public static List<TextSegment> buildEchoSystemMessageSegments(String serverName, List<TextSegment> parsedMessageSegments) {
 		String mode = ConfigManager.getString("mode", "single_server");
-		return buildTemplateSegments(
-				customMessageNode("echo_to_source", mode, "system_message"),
-				serverName,
-				"",
-				"white",
-				parsedMessageSegments
-		);
+		return buildTemplateSegments(template("echo_to_source", mode, "system_message"), serverName, "", "white", parsedMessageSegments);
 	}
 
 	/**
@@ -662,45 +620,9 @@ public final class MinecraftMessageParser {
 	                                                       String effectiveName,
 	                                                       String roleColor,
 	                                                       List<TextSegment> parsedMessageSegments) {
-		List<TextSegment> out = new ArrayList<>();
-		if (templateNode == null || !templateNode.isArray()) {
-			return out;
-		}
-		for (JsonNode segNode : templateNode) {
-			String text = segNode.path("text").asString("");
-			boolean bold = segNode.path("bold").asBoolean(false);
-			String color = segNode.path("color").asString("");
-
-			text = replaceTemplatePlaceholders(text, serverName, effectiveName, roleColor);
-			color = replaceTemplatePlaceholders(color, serverName, effectiveName, roleColor);
-
-			if (!text.contains("{message}")) {
-				out.add(new TextSegment(text, bold, color));
-				continue;
-			}
-
-			String[] parts = MESSAGE_PLACEHOLDER_PATTERN.split(text, -1);
-			if (!parts[0].isEmpty()) {
-				out.add(new TextSegment(parts[0], bold, color));
-			}
-
-			List<TextSegment> contentSegments = TextSegmentUtils.copySegments(parsedMessageSegments);
-			TextSegmentUtils.applyDefaultColor(contentSegments, color);
-			out.addAll(contentSegments);
-
-			if (parts.length > 1 && !parts[1].isEmpty()) {
-				out.add(new TextSegment(parts[1], bold, color));
-			}
-		}
-		return out;
-	}
-
-	private static String replaceTemplatePlaceholders(String text, String serverName, String effectiveName, String roleColor) {
-		return text.replace("{server}", serverName)
-				.replace("{server_color}", getServerColor(serverName))
-				.replace("{effective_name}", effectiveName)
-				.replace("{display_name}", effectiveName)
-				.replace("{role_color}", roleColor);
+		var values = Map.of("server", serverName, "server_color", getServerColor(serverName),
+				"effective_name", effectiveName, "display_name", effectiveName, "role_color", roleColor);
+		return MessageTemplateRenderer.render(templateNode, values, parsedMessageSegments);
 	}
 
 	private static String getServerColor(String serverName) {

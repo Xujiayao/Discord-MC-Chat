@@ -1,28 +1,22 @@
 package com.xujiayao.discord_mc_chat.utils;
 
 import java.util.IllegalFormatException;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
+ * Formats translated text and escapes control characters for logging.
+ *
  * @author Xujiayao
  */
 public final class StringUtils {
 
-	/**
-	 * Detects Minecraft-style indexed placeholders ({@code %1$s}).
-	 * <p>
-	 * Used with {@link java.util.regex.Matcher#matches()} and not with {@code find()}: the previous code was
-	 * {@code str.matches(".*%\\d+\\$s.*")} and {@code .} does not match line terminators, so a placeholder that
-	 * follows a newline must stay undetected. {@code matches()} is the exact equivalent of {@code String.matches}.
-	 */
+	private static final Pattern INDEXED_ARGUMENT = Pattern.compile("\\{(0|[1-9][0-9]{0,8})}");
 	private static final Pattern INDEXED_PRINTF_PLACEHOLDER = Pattern.compile(".*%\\d+\\$s.*");
 
 	private StringUtils() {
 	}
 
-	/**
-	 * Returns {@code value} unless it is null or blank, in which case {@code fallback} is returned.
-	 */
 	public static String blankToDefault(String value, String fallback) {
 		return value == null || value.isBlank() ? fallback : value;
 	}
@@ -59,12 +53,10 @@ public final class StringUtils {
 		}
 
 		if (str.contains("{0}")) {
-			for (int i = 0; i < args.length; i++) {
-				String target = "{" + i + "}";
-				String replacement = args[i] == null ? "null" : args[i].toString();
-				str = str.replace(target, replacement);
-			}
-			return str;
+			return INDEXED_ARGUMENT.matcher(str).replaceAll(match -> {
+				int index = Integer.parseInt(match.group(1));
+				return index < args.length ? Matcher.quoteReplacement(String.valueOf(args[index])) : match.group();
+			});
 		}
 
 		if (str.contains("{}")) {
