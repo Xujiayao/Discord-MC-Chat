@@ -3,6 +3,7 @@ package com.xujiayao.discord_mc_chat.minecraft.events;
 import com.xujiayao.discord_mc_chat.commands.impl.StatsCommand;
 import com.xujiayao.discord_mc_chat.config.ConfigManager;
 import com.xujiayao.discord_mc_chat.config.I18nManager;
+import com.xujiayao.discord_mc_chat.config.Mode;
 import com.xujiayao.discord_mc_chat.config.ModeManager;
 import com.xujiayao.discord_mc_chat.network.NetworkManager;
 import com.xujiayao.discord_mc_chat.network.packets.CommandPackets.Info.ResponsePacket;
@@ -115,7 +116,7 @@ final class MinecraftServerInfo implements StatsCommand.StatsProvider, AutoClose
 	}
 
 	private ResponsePacket response() {
-		String name = "single_server".equals(ModeManager.getMode()) ? "Internal" : ConfigManager.getString("multi_server.server_name");
+		String name = ModeManager.getMode() == Mode.SINGLE_SERVER ? "Internal" : ConfigManager.getString("multi_server.server_name");
 		return sample.packet(name, version, playersEverJoined);
 	}
 

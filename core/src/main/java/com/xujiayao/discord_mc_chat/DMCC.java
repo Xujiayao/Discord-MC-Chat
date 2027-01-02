@@ -100,7 +100,7 @@ public final class DMCC {
 				}
 
 				switch (ModeManager.getMode()) {
-					case "single_server" -> {
+					case SINGLE_SERVER -> {
 						// Generate ephemeral credentials for internal loopback connection
 						String internalServerName = "Internal";
 						String internalSharedSecret = CryptUtils.generateRandomString(32);
@@ -123,7 +123,7 @@ public final class DMCC {
 							return false;
 						}
 					}
-					case "multi_server_client" -> {
+					case MULTI_SERVER_CLIENT -> {
 						String host = ConfigManager.getString("multi_server.connection.host");
 						int port = ConfigManager.getInt("multi_server.connection.port");
 						String name = ConfigManager.getString("multi_server.server_name");
@@ -135,7 +135,7 @@ public final class DMCC {
 							return false;
 						}
 					}
-					case "standalone" -> {
+					case STANDALONE -> {
 						String host = ConfigManager.getString("multi_server.connection.host");
 						int port = ConfigManager.getInt("multi_server.connection.port");
 						String secret = ConfigManager.getString("multi_server.connection.shared_secret");

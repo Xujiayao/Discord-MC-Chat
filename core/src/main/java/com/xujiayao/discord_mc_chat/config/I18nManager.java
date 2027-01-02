@@ -70,10 +70,8 @@ public final class I18nManager {
 			return false;
 		}
 
-		if (!"multi_server_client".equals(ModeManager.getMode())) {
-			if (!loadCustomMessages()) {
-				return false;
-			}
+		if (ModeManager.getMode().isHub() && !loadCustomMessages()) {
+			return false;
 		}
 
 		LOGGER.info(I18nManager.getDmccTranslation("utils.i18n.fully_loaded"));

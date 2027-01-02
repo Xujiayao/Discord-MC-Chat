@@ -2,6 +2,7 @@ package com.xujiayao.discord_mc_chat.server.discord;
 
 import com.xujiayao.discord_mc_chat.config.ConfigManager;
 import com.xujiayao.discord_mc_chat.config.I18nManager;
+import com.xujiayao.discord_mc_chat.config.Mode;
 import com.xujiayao.discord_mc_chat.config.ModeManager;
 import com.xujiayao.discord_mc_chat.network.NetworkManager;
 import com.xujiayao.discord_mc_chat.network.packets.CommandPackets;
@@ -70,7 +71,7 @@ public final class ChannelUpdateManager {
 	 * For single_server shutdown flow: push an offline status update and block until requests complete.
 	 */
 	public static void updateOfflineForSingleServerShutdownAndWait() {
-		if (!"single_server".equals(ModeManager.getMode())) {
+		if (ModeManager.getMode() != Mode.SINGLE_SERVER) {
 			return;
 		}
 
@@ -82,7 +83,7 @@ public final class ChannelUpdateManager {
 	 * requests complete, so the channels do not keep showing the last known online state.
 	 */
 	public static void updateOfflineForStandaloneShutdownAndWait() {
-		if (!"standalone".equals(ModeManager.getMode())) {
+		if (ModeManager.getMode() != Mode.STANDALONE) {
 			return;
 		}
 
@@ -113,7 +114,7 @@ public final class ChannelUpdateManager {
 		}
 
 		ChannelUpdateContext context = collectContext();
-		var policy = "single_server".equals(ModeManager.getMode()) && context.onlineServerCount() > 0
+		var policy = ModeManager.getMode() == Mode.SINGLE_SERVER && context.onlineServerCount() > 0
 				? UpdatePolicy.BEST_EFFORT : UpdatePolicy.QUEUED;
 		updateChannels(context, policy);
 	}
@@ -305,7 +306,7 @@ public final class ChannelUpdateManager {
 		if (context.onlineServerCount() == 0) {
 			template = node.path("all_servers_offline").asString("");
 		} else if (useModeKeyWhenOnline) {
-			template = node.path("at_least_one_server_online").path(getModeKey()).asString("");
+			template = node.path("at_least_one_server_online").path(ModeManager.getMode().templateKey()).asString("");
 		} else {
 			template = node.path("at_least_one_server_online").asString("");
 		}
@@ -340,10 +341,6 @@ public final class ChannelUpdateManager {
 
 	private static ChannelUpdateContext emptyContext(long nowEpochSeconds) {
 		return new ChannelUpdateContext(nowEpochSeconds, 0, 0, 0, 0, "", 0);
-	}
-
-	private static String getModeKey() {
-		return "standalone".equals(ModeManager.getMode()) ? "standalone" : "single_server";
 	}
 
 	static void shutdown() {

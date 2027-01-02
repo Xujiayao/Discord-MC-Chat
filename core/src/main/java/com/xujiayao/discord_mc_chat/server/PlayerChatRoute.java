@@ -1,6 +1,7 @@
 package com.xujiayao.discord_mc_chat.server;
 
 import com.xujiayao.discord_mc_chat.config.ConfigManager;
+import com.xujiayao.discord_mc_chat.config.Mode;
 import com.xujiayao.discord_mc_chat.config.ModeManager;
 import com.xujiayao.discord_mc_chat.server.discord.DiscordManager;
 
@@ -12,7 +13,7 @@ import java.util.UUID;
 /** Captured at login. The key is a routing identity, not a credential or an authorization token. */
 record PlayerChatRoute(String key, String discordId, boolean relay, boolean sourceAlerts, boolean personalFilters) {
 	static PlayerChatRoute configured(String source) {
-		boolean relay = "standalone".equals(ModeManager.getMode())
+		boolean relay = ModeManager.getMode() == Mode.STANDALONE
 				&& ConfigManager.getBoolean("broadcasts.minecraft_to_minecraft.player.chat", false);
 		List<String> destinations = new ArrayList<>();
 		if (relay) {

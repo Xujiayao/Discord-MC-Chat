@@ -26,7 +26,7 @@ public final class ModeManager {
 	private static final Path MODE_FILE_PATH = Paths.get("./config/discord_mc_chat/mode.yml");
 	private static final String MODE_TEMPLATE_PATH = "/config/mode.yml";
 
-	private static String mode = "";
+	private static volatile Mode mode = Mode.UNSET;
 
 	private ModeManager() {
 	}
@@ -34,7 +34,7 @@ public final class ModeManager {
 	/** Standalone bypasses mode selection. Game servers default to single_server on first run. */
 	public static boolean load() {
 		if (!IS_MINECRAFT_ENV) {
-			mode = "standalone";
+			mode = Mode.STANDALONE;
 			LOGGER.info(I18nManager.getDmccTranslation("utils.config.mode.set", mode));
 			return true;
 		}
@@ -71,14 +71,15 @@ public final class ModeManager {
 
 			String loadedMode = userModeConfig.path("mode").asString();
 
-			if (!"single_server".equals(loadedMode) && !"multi_server_client".equals(loadedMode)) {
+			Mode selected = Mode.gameMode(loadedMode);
+			if (selected == Mode.UNSET) {
 				LOGGER.error(I18nManager.getDmccTranslation("utils.config.mode.invalid_selection", loadedMode, MODE_FILE_PATH));
 				LOGGER.error(I18nManager.getDmccTranslation("utils.config.mode.available_modes"));
 				return false;
 			}
 
 			LOGGER.info(I18nManager.getDmccTranslation("utils.config.mode.set", loadedMode));
-			mode = loadedMode;
+			mode = selected;
 			return true;
 		} catch (IOException e) {
 			LOGGER.error(I18nManager.getDmccTranslation("utils.config.mode.load_failed"), e);
@@ -86,8 +87,7 @@ public final class ModeManager {
 		}
 	}
 
-	/** Returns an empty string until a mode has been selected. */
-	public static String getMode() {
+	public static Mode getMode() {
 		return mode;
 	}
 }

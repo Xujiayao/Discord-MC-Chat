@@ -56,7 +56,7 @@ public final class CommandManager {
 		register(new UpdateCommand());
 
 		switch (ModeManager.getMode()) {
-			case "standalone" -> {
+			case STANDALONE -> {
 				register(new ConsoleCommand());
 				register(new ExecuteCommand());
 				register(new LinkCommand());
@@ -64,7 +64,7 @@ public final class CommandManager {
 				register(new ShutdownCommand());
 				register(new UnlinkCommand());
 			}
-			case "single_server" -> {
+			case SINGLE_SERVER -> {
 				register(new ConsoleCommand());
 				register(new LinkCommand());
 				register(new LinksCommand());
@@ -72,7 +72,7 @@ public final class CommandManager {
 				register(new UnlinkCommand());
 				register(new WhitelistCommand());
 			}
-			case "multi_server_client" -> {
+			case MULTI_SERVER_CLIENT -> {
 				register(new LinkCommand());
 				register(new StatsCommand());
 				register(new UnlinkCommand());

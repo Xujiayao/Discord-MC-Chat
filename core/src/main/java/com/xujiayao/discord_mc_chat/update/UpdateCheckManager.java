@@ -3,6 +3,7 @@ package com.xujiayao.discord_mc_chat.update;
 import com.xujiayao.discord_mc_chat.Constants;
 import com.xujiayao.discord_mc_chat.config.ConfigManager;
 import com.xujiayao.discord_mc_chat.config.I18nManager;
+import com.xujiayao.discord_mc_chat.config.Mode;
 import com.xujiayao.discord_mc_chat.config.ModeManager;
 import com.xujiayao.discord_mc_chat.network.NetworkManager;
 import com.xujiayao.discord_mc_chat.network.message.TextSegment;
@@ -49,7 +50,7 @@ public final class UpdateCheckManager {
 	}
 
 	public static void start() {
-		if ("multi_server_client".equals(ModeManager.getMode()) || !ConfigManager.getBoolean("check_for_updates.enable")) {
+		if (ModeManager.getMode() == Mode.MULTI_SERVER_CLIENT || !ConfigManager.getBoolean("check_for_updates.enable")) {
 			return;
 		}
 
@@ -258,7 +259,7 @@ public final class UpdateCheckManager {
 	}
 
 	private static String resolveCurrentMinecraftVersion() {
-		if ("standalone".equals(ModeManager.getMode())) {
+		if (ModeManager.getMode() == Mode.STANDALONE) {
 			return ConfigManager.servers().firstMinecraftVersion();
 		}
 
@@ -288,7 +289,7 @@ public final class UpdateCheckManager {
 		notifyMinecraft(ModeManager.getMode(), result.fullMessage());
 	}
 
-	private static void notifyMinecraft(String mode, String message) {
+	private static void notifyMinecraft(Mode mode, String message) {
 		MinecraftMessageParser.ParsedMessage parsedMessage = MinecraftMessageParser.parseSystemMessage(message, true);
 		List<TextSegment> segments = parsedMessage.minecraftSegments();
 		if (segments == null || segments.isEmpty()) {
@@ -296,9 +297,9 @@ public final class UpdateCheckManager {
 		}
 
 		MinecraftRelayPacket packet = new MinecraftRelayPacket(segments);
-		if ("single_server".equals(mode)) {
+		if (mode == Mode.SINGLE_SERVER) {
 			NetworkManager.sendPacketToClient(packet, "Internal");
-		} else if ("standalone".equals(mode)) {
+		} else if (mode == Mode.STANDALONE) {
 			NetworkManager.broadcastToClients(packet);
 		}
 	}

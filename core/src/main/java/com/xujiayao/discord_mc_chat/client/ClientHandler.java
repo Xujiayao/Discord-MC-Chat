@@ -6,6 +6,7 @@ import com.xujiayao.discord_mc_chat.commands.CommandManager;
 import com.xujiayao.discord_mc_chat.commands.CommandSender;
 import com.xujiayao.discord_mc_chat.commands.impl.UpdateCommand;
 import com.xujiayao.discord_mc_chat.config.I18nManager;
+import com.xujiayao.discord_mc_chat.config.Mode;
 import com.xujiayao.discord_mc_chat.config.ModeManager;
 import com.xujiayao.discord_mc_chat.events.CoreEvents;
 import com.xujiayao.discord_mc_chat.events.EventManager;
@@ -283,7 +284,7 @@ final class ClientHandler extends SimpleChannelInboundHandler<Packet> {
 					EventManager.post(new CoreEvents.LinkStateEvent(p.minecraftUuid, p.linked));
 			case DiscordRelayPacket p -> {
 				// Handle Discord event forwarded from server - render in Minecraft
-				if ("multi_server_client".equals(ModeManager.getMode())) {
+				if (ModeManager.getMode() == Mode.MULTI_SERVER_CLIENT) {
 					logDiscordEventForConsole(p);
 				}
 				switch (p.type) {
@@ -316,7 +317,7 @@ final class ClientHandler extends SimpleChannelInboundHandler<Packet> {
 				}
 			}
 			case MinecraftRelayPacket p -> {
-				if ("multi_server_client".equals(ModeManager.getMode())) {
+				if (ModeManager.getMode() == Mode.MULTI_SERVER_CLIENT) {
 					logMinecraftEventForConsole(p);
 				}
 

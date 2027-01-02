@@ -105,7 +105,7 @@ public final class LinkCommand implements Command {
 		}
 
 		switch (ModeManager.getMode()) {
-			case "single_server", "multi_server_client" -> // Send request to server via network (same for both modes)
+			case SINGLE_SERVER, MULTI_SERVER_CLIENT ->
 					NetworkManager.sendPacketToServer(new RequestPacket(uuid, name, false));
 			default -> sender.reply(I18nManager.getDmccTranslation("commands.link.not_available"));
 		}

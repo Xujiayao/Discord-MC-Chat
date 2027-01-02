@@ -47,7 +47,7 @@ public final class ConfigManager {
 	}
 
 	public static boolean load() {
-		String expectedMode = ModeManager.getMode();
+		Mode expectedMode = ModeManager.getMode();
 		String configTemplatePath = "/config/config_" + expectedMode + ".yml";
 
 		try {
@@ -66,7 +66,7 @@ public final class ConfigManager {
 
 					template = template.replace("language: \"to_be_auto_replaced\"", StringUtils.format("language: \"{}\"", I18nManager.getLanguage()));
 
-					if ("standalone".equals(expectedMode)) {
+					if (expectedMode == Mode.STANDALONE) {
 						String randomSecret = CryptUtils.generateRandomString(32);
 						template = template.replace("shared_secret: \"to_be_auto_replaced\"", StringUtils.format("shared_secret: \"{}\"", randomSecret));
 					}
@@ -83,7 +83,7 @@ public final class ConfigManager {
 			}
 
 			String configMode = userConfig.path("mode").asString();
-			if (!expectedMode.equals(configMode)) {
+			if (!expectedMode.toString().equals(configMode)) {
 				LOGGER.error(I18nManager.getDmccTranslation("utils.config.config.mode_mismatch"));
 				LOGGER.error(I18nManager.getDmccTranslation("utils.config.config.mode_mismatch_detail", expectedMode, configMode));
 				LOGGER.error(I18nManager.getDmccTranslation("utils.config.config.backup_prompt"));

@@ -2,6 +2,7 @@ package com.xujiayao.discord_mc_chat.standalone;
 
 import com.xujiayao.discord_mc_chat.config.ConfigManager;
 import com.xujiayao.discord_mc_chat.config.I18nManager;
+import com.xujiayao.discord_mc_chat.config.Mode;
 import com.xujiayao.discord_mc_chat.config.ModeManager;
 import com.xujiayao.discord_mc_chat.logging.LogTailBuffer;
 import com.xujiayao.discord_mc_chat.logging.impl.LoggerImpl;
@@ -28,7 +29,7 @@ public final class StandaloneConsoleForwarder {
 	}
 
 	public static synchronized void start() {
-		if (executor != null || !"standalone".equals(ModeManager.getMode())) return;
+		if (executor != null || ModeManager.getMode() != Mode.STANDALONE) return;
 		String channel = ConfigManager.getString("console_forwarding.channel_for_standalone", "").trim();
 		if (!ConfigManager.getBoolean("console_forwarding.enable", false) || channel.isBlank()) {
 			buffer = LogTailBuffer.forDestination(buffer, channel).withoutHistory();

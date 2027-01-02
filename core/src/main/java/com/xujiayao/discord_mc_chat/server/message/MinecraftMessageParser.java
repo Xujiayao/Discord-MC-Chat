@@ -1,6 +1,7 @@
 package com.xujiayao.discord_mc_chat.server.message;
 
 import com.xujiayao.discord_mc_chat.config.ConfigManager;
+import com.xujiayao.discord_mc_chat.config.ModeManager;
 import com.xujiayao.discord_mc_chat.config.I18nManager;
 import com.xujiayao.discord_mc_chat.network.message.LocalRenderProfile;
 import com.xujiayao.discord_mc_chat.network.message.TextSegment;
@@ -86,12 +87,12 @@ public final class MinecraftMessageParser {
 	                                                             String effectiveName,
 	                                                             String roleColor,
 	                                                             List<TextSegment> parsedMessageSegments) {
-		String mode = ConfigManager.getString("mode", "single_server");
+		String mode = ModeManager.getMode().templateKey();
 		return buildTemplateSegments(template("echo_to_source", mode, "user_message"), serverName, effectiveName, roleColor, parsedMessageSegments);
 	}
 
 	public static List<TextSegment> buildEchoSystemMessageSegments(String serverName, List<TextSegment> parsedMessageSegments) {
-		String mode = ConfigManager.getString("mode", "single_server");
+		String mode = ModeManager.getMode().templateKey();
 		return buildTemplateSegments(template("echo_to_source", mode, "system_message"), serverName, "", "white", parsedMessageSegments);
 	}
 

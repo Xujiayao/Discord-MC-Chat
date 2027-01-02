@@ -4,6 +4,7 @@ import com.xujiayao.discord_mc_chat.commands.Command;
 import com.xujiayao.discord_mc_chat.commands.CommandManager;
 import com.xujiayao.discord_mc_chat.commands.CommandSender;
 import com.xujiayao.discord_mc_chat.config.I18nManager;
+import com.xujiayao.discord_mc_chat.config.Mode;
 import com.xujiayao.discord_mc_chat.config.ModeManager;
 import com.xujiayao.discord_mc_chat.events.CoreEvents;
 import com.xujiayao.discord_mc_chat.events.EventManager;
@@ -59,7 +60,7 @@ public final class ConsoleCommand implements Command {
 
 	@Override
 	public CommandArgument[] args() {
-		if ("standalone".equals(ModeManager.getMode())) {
+		if (ModeManager.getMode() == Mode.STANDALONE) {
 			// standalone: /console <at> <command>
 			return new CommandArgument[]{
 					new CommandArgument("at", I18nManager.getDmccTranslation("commands.console.args_desc.at")),
@@ -91,7 +92,7 @@ public final class ConsoleCommand implements Command {
 
 	@Override
 	public void execute(CommandSender sender, String... args) {
-		if ("standalone".equals(ModeManager.getMode())) {
+		if (ModeManager.getMode() == Mode.STANDALONE) {
 			executeStandalone(sender, args);
 		} else {
 			executeLocal(sender, args);

@@ -1,6 +1,7 @@
 package com.xujiayao.discord_mc_chat.server;
 
 import com.xujiayao.discord_mc_chat.config.I18nManager;
+import com.xujiayao.discord_mc_chat.config.Mode;
 import com.xujiayao.discord_mc_chat.config.ModeManager;
 import com.xujiayao.discord_mc_chat.server.discord.DiscordManager;
 import com.xujiayao.discord_mc_chat.server.discord.MsptMonitor;
@@ -58,7 +59,7 @@ public final class ServerDMCC {
 				port = nettyServer.start();
 				MsptMonitor.start();
 
-				if ("standalone".equals(ModeManager.getMode())) {
+				if (ModeManager.getMode() == Mode.STANDALONE) {
 					StandaloneConsoleForwarder.start();
 				}
 
@@ -71,7 +72,7 @@ public final class ServerDMCC {
 	}
 
 	public void shutdown() {
-		if ("standalone".equals(ModeManager.getMode())) {
+		if (ModeManager.getMode() == Mode.STANDALONE) {
 			StandaloneConsoleForwarder.shutdown();
 		}
 

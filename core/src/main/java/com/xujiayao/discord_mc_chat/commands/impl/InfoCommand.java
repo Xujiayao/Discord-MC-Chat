@@ -7,6 +7,7 @@ import com.xujiayao.discord_mc_chat.commands.Command;
 import com.xujiayao.discord_mc_chat.commands.CommandSender;
 import com.xujiayao.discord_mc_chat.config.ConfigManager;
 import com.xujiayao.discord_mc_chat.config.I18nManager;
+import com.xujiayao.discord_mc_chat.config.Mode;
 import com.xujiayao.discord_mc_chat.config.ModeManager;
 import com.xujiayao.discord_mc_chat.network.NetworkManager;
 import com.xujiayao.discord_mc_chat.network.NetworkManager.ClientInfo;
@@ -173,7 +174,7 @@ public final class InfoCommand implements Command {
 				CompletableFuture.supplyAsync(() -> NetworkManager.requestClientInfo(INFO_REQUEST_TIMEOUT_SECONDS));
 
 		CompletableFuture<DiscordStatusInfo> discordFuture = null;
-		if (!"multi_server_client".equals(ModeManager.getMode())) {
+		if (ModeManager.getMode().isHub()) {
 			discordFuture = CompletableFuture.supplyAsync(DiscordManager::getStatusInfo);
 		}
 
@@ -217,7 +218,7 @@ public final class InfoCommand implements Command {
 
 		// Server/client part
 		builder.append("\n");
-		if (ModeManager.getMode().equals("standalone")) {
+		if (ModeManager.getMode() == Mode.STANDALONE) {
 			builder.append(buildServerPart(infoSnapshot));
 		} else {
 			builder.append(buildClientPart(infoSnapshot, latencyOverride, clientConnected));

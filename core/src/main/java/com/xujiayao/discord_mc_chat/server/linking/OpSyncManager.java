@@ -77,15 +77,13 @@ public final class OpSyncManager {
 		Map<String, List<LinkedAccountManager.LinkEntry>> allLinks = LinkedAccountManager.getAllLinks();
 
 		switch (ModeManager.getMode()) {
-			case "single_server" -> EventManager.post(new CoreEvents.OpSyncEvent(buildOpLevels(allLinks, null)));
-			case "standalone" -> {
+			case SINGLE_SERVER -> EventManager.post(new CoreEvents.OpSyncEvent(buildOpLevels(allLinks, null)));
+			case STANDALONE -> {
 				// For each connected client, compute per-server OP levels and send
 				for (String clientName : NetworkManager.getConnectedClientNames()) {
 					NetworkManager.sendPacketToClient(new OpSyncPacket(buildOpLevels(allLinks, clientName)), clientName);
 				}
 			}
-			// getMode() also returns an empty string before the mode is loaded, and an unrecognized mode
-			// would otherwise skip the sync without leaving any trace
 			default -> LOGGER.warn(I18nManager.getDmccTranslation("linking.op_sync.unsupported_mode", ModeManager.getMode()));
 		}
 	}

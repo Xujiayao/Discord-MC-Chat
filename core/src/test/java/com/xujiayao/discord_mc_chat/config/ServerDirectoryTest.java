@@ -13,6 +13,18 @@ import static org.junit.jupiter.api.Assertions.*;
  * @author Xujiayao
  */
 class ServerDirectoryTest {
+	@Test void onlyGameModesCanBeSelectedFromYaml() {
+		assertEquals(Mode.UNSET, Mode.gameMode("standalone"));
+		assertEquals(Mode.UNSET, Mode.gameMode("SINGLE_SERVER"));
+		assertEquals(Mode.SINGLE_SERVER, Mode.gameMode("single_server"));
+		assertEquals(Mode.MULTI_SERVER_CLIENT, Mode.gameMode("multi_server_client"));
+		assertFalse(Mode.UNSET.isHub());
+		assertFalse(Mode.MULTI_SERVER_CLIENT.isHub());
+		assertTrue(Mode.STANDALONE.isHub());
+		assertTrue(Mode.SINGLE_SERVER.isHub());
+		assertEquals("standalone", Mode.STANDALONE.templateKey());
+	}
+
 	@Test void indexesAreIndependent() throws Exception {
 		var first = new ServerDirectory(YAML_MAPPER.readTree("""
 				multi_server:

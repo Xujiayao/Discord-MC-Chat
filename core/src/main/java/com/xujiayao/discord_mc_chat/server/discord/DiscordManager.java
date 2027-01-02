@@ -2,6 +2,7 @@ package com.xujiayao.discord_mc_chat.server.discord;
 
 import com.xujiayao.discord_mc_chat.config.ConfigManager;
 import com.xujiayao.discord_mc_chat.config.I18nManager;
+import com.xujiayao.discord_mc_chat.config.Mode;
 import com.xujiayao.discord_mc_chat.config.ModeManager;
 import com.xujiayao.discord_mc_chat.server.linking.LinkedAccountManager;
 import com.xujiayao.discord_mc_chat.server.message.DiscordMessageParser;
@@ -172,7 +173,7 @@ public final class DiscordManager {
 				commands.add(Commands.slash("reload", I18nManager.getDmccTranslation("commands.reload.description")));
 				commands.add(Commands.slash("update", I18nManager.getDmccTranslation("commands.update.description")));
 
-				if ("standalone".equals(ModeManager.getMode())) {
+				if (ModeManager.getMode() == Mode.STANDALONE) {
 					commands.add(Commands.slash("console", I18nManager.getDmccTranslation("commands.console.description"))
 							.addOption(OptionType.STRING, "at", I18nManager.getDmccTranslation("commands.console.args_desc.at"), true, true)
 							.addOption(OptionType.STRING, "command", I18nManager.getDmccTranslation("commands.console.args_desc.command"), true, true));
@@ -392,7 +393,7 @@ public final class DiscordManager {
 				return;
 			}
 
-			String mode = "standalone".equals(ModeManager.getMode()) ? "standalone" : "single_server";
+			String mode = ModeManager.getMode().templateKey();
 			boolean fakeUserStyle = ConfigManager.getBoolean("discord.webhook.enable_fake_user_style");
 
 			String contentTemplate = node.path("disabled_fake_user_style").path(mode).asString("<{display_name}> {message}");
@@ -433,7 +434,7 @@ public final class DiscordManager {
 	 * Sends as the client's webhook identity in standalone mode, as the bot user otherwise.
 	 */
 	private static void sendToChannelOrWebhook(TextChannel channel, String clientName, String content) {
-		if ("standalone".equals(ModeManager.getMode())) {
+		if (ModeManager.getMode() == Mode.STANDALONE) {
 			sendWebhookMessage(channel, clientName, getClientAvatarUrl(clientName), content);
 		} else {
 			// This destination was already resolved. Reinterpreting its ID as a name can redirect a chat line.
@@ -469,7 +470,7 @@ public final class DiscordManager {
 		}
 
 		try {
-			boolean standaloneMode = "standalone".equals(ModeManager.getMode());
+			boolean standaloneMode = ModeManager.getMode() == Mode.STANDALONE;
 			// A single-character pattern takes String.split's fast path (no Pattern compile) and keeps
 			// the exact same trailing-empty-string behaviour as the regex "\\n" did.
 			for (String line : message.split("\n")) {
@@ -554,7 +555,7 @@ public final class DiscordManager {
 		}
 
 		try {
-			if ("standalone".equals(ModeManager.getMode())) {
+			if (ModeManager.getMode() == Mode.STANDALONE) {
 				sendWebhookMessageSync(channel, clientName, getClientAvatarUrl(clientName), message);
 			} else {
 				sendBotMessageSync(channelIdentifier, message);
@@ -575,7 +576,7 @@ public final class DiscordManager {
 			return null;
 		}
 
-		if ("standalone".equals(ModeManager.getMode())) {
+		if (ModeManager.getMode() == Mode.STANDALONE) {
 			JsonNode channels = ConfigManager.getConfigNode("console_forwarding.channels");
 			if (!channels.isArray()) {
 				return null;
@@ -609,7 +610,7 @@ public final class DiscordManager {
 	}
 
 	private static String resolveConsoleChannel(String clientName) {
-		if ("standalone".equals(ModeManager.getMode())) {
+		if (ModeManager.getMode() == Mode.STANDALONE) {
 			JsonNode channels = ConfigManager.getConfigNode("console_forwarding.channels");
 			if (!channels.isArray()) {
 				return "";
@@ -636,7 +637,7 @@ public final class DiscordManager {
 			return "";
 		}
 
-		String mode = "standalone".equals(ModeManager.getMode()) ? "standalone" : "single_server";
+		String mode = ModeManager.getMode().templateKey();
 		String template = statusNode.path(mode).asString(statusNode.asString(""));
 		if (template.isBlank()) {
 			return "";
@@ -714,7 +715,7 @@ public final class DiscordManager {
 			return;
 		}
 		try {
-			if ("standalone".equals(ModeManager.getMode())) {
+			if (ModeManager.getMode() == Mode.STANDALONE) {
 				sendWebhookMessage(channel, clientName, getClientAvatarUrl(clientName), chunk);
 			} else {
 				sendBotMessage(channelIdentifier, chunk);
@@ -730,7 +731,7 @@ public final class DiscordManager {
 	 * @return false when the configured channel could not be resolved (forwarding should stop until reload)
 	 */
 	public static boolean sendStandaloneConsoleBatch(List<String> lines) {
-		if (!"standalone".equals(ModeManager.getMode()) || lines == null || lines.isEmpty()) {
+		if (ModeManager.getMode() != Mode.STANDALONE || lines == null || lines.isEmpty()) {
 			return true;
 		}
 
@@ -794,7 +795,7 @@ public final class DiscordManager {
 	 * @return false when the configured channel could not be resolved
 	 */
 	public static boolean sendStandaloneConsoleStatusMessage(boolean started) {
-		if (!"standalone".equals(ModeManager.getMode())
+		if (ModeManager.getMode() != Mode.STANDALONE
 				|| !ConfigManager.getBoolean("console_forwarding.enable", false)) {
 			return true;
 		}
@@ -837,7 +838,7 @@ public final class DiscordManager {
 	 * @return whether the given channel is the Standalone DMCC console channel
 	 */
 	public static boolean isStandaloneConsoleChannel(String channelId, String channelName) {
-		if (!"standalone".equals(ModeManager.getMode())) {
+		if (ModeManager.getMode() != Mode.STANDALONE) {
 			return false;
 		}
 		String configured = ConfigManager.getString("console_forwarding.channel_for_standalone", "");
@@ -1044,7 +1045,7 @@ public final class DiscordManager {
 			String message = MessageTemplateRenderer.minecraftEvent(lang, placeholders);
 			if (message.isBlank()) return;
 
-			if ("standalone".equals(ModeManager.getMode())) {
+			if (ModeManager.getMode() == Mode.STANDALONE) {
 				String avatarUrl = getClientAvatarUrl(clientName);
 				sendWebhookMessage(channel, clientName, avatarUrl, message);
 
@@ -1079,7 +1080,7 @@ public final class DiscordManager {
 		try {
 			String logReadyMessage = DiscordMessageParser.formatDiscordTimestampsForPlainText(message);
 
-			if ("standalone".equals(ModeManager.getMode())) {
+			if (ModeManager.getMode() == Mode.STANDALONE) {
 				String avatarUrl = getClientAvatarUrl(clientName);
 				sendWebhookMessage(channel, clientName, avatarUrl, message);
 				for (String line : logReadyMessage.split("\n")) {

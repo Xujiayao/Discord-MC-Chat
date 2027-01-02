@@ -6,6 +6,7 @@ import com.xujiayao.discord_mc_chat.commands.impl.ConsoleCommand;
 import com.xujiayao.discord_mc_chat.commands.impl.ExecuteCommand;
 import com.xujiayao.discord_mc_chat.config.ConfigManager;
 import com.xujiayao.discord_mc_chat.config.I18nManager;
+import com.xujiayao.discord_mc_chat.config.Mode;
 import com.xujiayao.discord_mc_chat.config.ModeManager;
 import com.xujiayao.discord_mc_chat.network.NetworkManager;
 import com.xujiayao.discord_mc_chat.network.message.TextSegment;
@@ -160,7 +161,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 						}
 						case SERVER_STOPPING -> {
 							handleMinecraftSystemMessage(p, clientName, "server.stopped", "server.stopped", false);
-							if ("single_server".equals(ModeManager.getMode())) {
+							if (ModeManager.getMode() == Mode.SINGLE_SERVER) {
 								ChannelUpdateManager.updateOfflineForSingleServerShutdownAndWait();
 							}
 							ctx.close();
@@ -265,7 +266,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 						reject(ctx, p.serverName, "server.network.disconnect_reasons.version_mismatch", "Chat", p.chatProtocol, ChatPackets.PROTOCOL);
 						return;
 					}
-					if ("single_server".equals(ModeManager.getMode())) {
+					if (ModeManager.getMode() == Mode.SINGLE_SERVER) {
 						if (!"Internal".equals(p.serverName)) {
 							reject(ctx, p.serverName, "server.network.disconnect_reasons.single_server_mode", p.serverName);
 							return;
@@ -515,7 +516,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 	}
 
 	private static boolean relayEnabled(String node) {
-		return "standalone".equals(ModeManager.getMode()) && ConfigManager.getBoolean("broadcasts.minecraft_to_minecraft." + node, false);
+		return ModeManager.getMode() == Mode.STANDALONE && ConfigManager.getBoolean("broadcasts.minecraft_to_minecraft." + node, false);
 	}
 
 	private static MinecraftRelayPacket newRelayPacket(List<TextSegment> segments, String componentJson, String componentText) {
@@ -547,7 +548,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 			return false;
 		}
 
-		if ("standalone".equals(ModeManager.getMode())) {
+		if (ModeManager.getMode() == Mode.STANDALONE) {
 			JsonNode channelsNode = ConfigManager.getConfigNode("console_forwarding.channels");
 			if (!channelsNode.isArray()) {
 				return false;
