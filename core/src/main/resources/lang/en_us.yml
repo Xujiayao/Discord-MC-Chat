@@ -1,12 +1,5 @@
-# ==================================================
-# Discord-MC-Chat (DMCC)
-# By Xujiayao
-#
-# Internal Translations
-#
-# Code:     en_us
-# Language: English (US)
-# ==================================================
+# Discord-MC-Chat (DMCC) by Xujiayao
+# English (US)
 
 terminal:
   started: "Interactive terminal started. Type \"help\" for a list of available commands."
@@ -34,7 +27,7 @@ commands:
     server_not_ready: "Minecraft Server is not ready yet."
     no_response: |
       No response received from DMCC Client.
-      
+
       This can be normal for certain Minecraft commands. If you expected a response, please check the Minecraft server log by executing "{}" command.
 
   help:
@@ -51,17 +44,17 @@ commands:
     available_short: "Found new DMCC version {} available!"
     available_full: |
       # :arrow_up: :partying_face: A new version of Discord-MC-Chat (DMCC) is available!
-      
+
       ## Version {} -> {}
-      
+
       :clock4: Released on <t:{}:F> (<t:{}:R>)
-      
+
       :inbox_tray: [Download new version](<{}>)
-      
+
       :clipboard: [View changelog](<{}>)
-      
+
       :warning: Update notes:
-      
+
       {}
     up_to_date: "You are already on the latest compatible DMCC version!"
     no_compatible: "No DMCC version is available for Minecraft version {}."
@@ -76,7 +69,7 @@ commands:
     description: "View DMCC and Minecraft server runtime status"
     common_part: |
       ========== Runtime Status ==========
-      
+
       [DMCC]
         Version: {}
         Mode: {}
@@ -167,7 +160,7 @@ commands:
     uuid_already_linked: "Linking failed. This Minecraft player is already linked to another Discord user."
     status_linked: "You have linked {0} Minecraft player(s): {1}"
     status_not_linked: "You have not linked any Minecraft player. Run /dmcc link in Minecraft to get a verification code, then run /link <code> on Discord to complete linking."
-    limit_reached: "Linking failed. A Discord user can link at most {0} Minecraft player(s); you have already linked: {1}. Run /unlink to remove an existing link and try again."
+    limit_reached: "You can link up to {0} Minecraft player(s). Already linked: {1}. Unlink an account, then get a new code."
   unlink:
     description: "Unlink your Minecraft player from a Discord user"
     not_available: "This command can only be used by a Minecraft player or a Discord user."
@@ -206,9 +199,9 @@ discord:
   manager:
     token_missing: "Discord bot token is not set in the config file."
     init_interrupted: "Discord bot initialization was interrupted."
-    waiting_ready: "Waiting for JDA to be ready. This may take a while... (should be within 1 minute)"
+    waiting_ready: "Waiting for JDA to connect..."
     ready: "Discord bot is ready. Logged in as tag: \"{}\""
-    registering_commands: "Registering Discord DMCC commands. This may take a while... (should be within 1 minute)"
+    registering_commands: "Registering DMCC commands with Discord..."
     commands_success: "Discord DMCC commands registered successfully!"
     commands_failed: "Failed to register Discord DMCC commands."
     presence_update_failed: "Failed to update bot presence: {}"
@@ -327,14 +320,14 @@ utils:
       edit_prompt: "Please edit \"{}\" before reloading DMCC."
       mode_mismatch: "Mode mismatch detected."
       mode_mismatch_detail: "The expected mode is \"{}\" (from mode.yml or environment), but config.yml is for \"{}\"."
-      backup_prompt: "Please backup and delete your existing config.yml to allow DMCC to generate a new and correct one."
+      backup_prompt: "Back up and move the existing config.yml aside so DMCC can generate one for the current mode."
       validation_failed: "Validation of config.yml failed."
       load_failed: "Failed to load or validate configuration."
       path_not_found: "Configuration path not found: {}"
   yaml:
     unmodified: "Configuration file has not been modified from default template."
     version_mismatch: "Configuration version mismatch. Expected version: {}, Found version: {}"
-    upgrade_prompt: "Please upgrade your configuration file on Discord-MC-Chat Docs."
+    upgrade_prompt: "Back up your configuration and transfer your settings to the new template."
     unrecognized_keys: "Your configuration file contains the following unrecognized keys:"
     missing_keys: "Your configuration file is missing the following required keys:"
     type_mismatch: "Your configuration file has type mismatch issues:"

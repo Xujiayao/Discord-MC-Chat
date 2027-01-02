@@ -1,158 +1,72 @@
-# ==================================================
-# Discord-MC-Chat (DMCC)
-# By Xujiayao
-#
-# Custom Messages file for DMCC configuration version:
-# Do NOT change this value manually!
-version: 2
-#
-# Code:     en_us
-# Language: English (US)
-#
-# Discord-MC-Chat Docs:
+# Discord-MC-Chat (DMCC) by Xujiayao
 # https://dmcc.xujiayao.com/
-#
-# Only edit the items below if you know what you are doing!
-# ==================================================
+# English (US)
 
-xxxxx_to_minecraft: # for both discord_to_minecraft and minecraft_to_minecraft
+version: 3  # Do not edit
+
+minecraft_display:  # Messages from Discord and other Minecraft servers
   mentioned: "{effective_name} mentioned you!"
   user_message:
-    - text: "[{server}] "
-      bold: true
-      color: "{server_color}"
-    - text: "<{effective_name}> "
-      bold: false
-      color: "{role_color}"
-    - text: "{message}"
-      bold: false
-      color: "gray"
+    - { text: "[{server}] ", bold: true, color: "{server_color}" }
+    - { text: "<{effective_name}> ", bold: false, color: "{role_color}" }
+    - { text: "{message}", bold: false, color: "gray" }
   system_message:
-    - text: "[{server}] "
-      bold: true
-      color: "{server_color}"
-    - text: "{message}"
-      bold: false
-      color: "gray"
+    - { text: "[{server}] ", bold: true, color: "{server_color}" }
+    - { text: "{message}", bold: false, color: "gray" }
 
-echo_to_source: # Only command and game mode echoes, never ordinary player chat
+echo_to_source:  # Command and game mode echoes on the originating server
   standalone:
     user_message:
-      - text: "[{server}] "
-        bold: true
-        color: "{server_color}"
-      - text: "<{display_name}> "
-        bold: false
-        color: "{role_color}"
-      - text: "{message}"
-        bold: false
-        color: "white"
+      - { text: "[{server}] ", bold: true, color: "{server_color}" }
+      - { text: "<{display_name}> ", bold: false, color: "{role_color}" }
+      - { text: "{message}", bold: false, color: "white" }
     system_message:
-      - text: "[{server}] "
-        bold: true
-        color: "{server_color}"
-      - text: "{message}"
-        bold: false
-        color: "white"
+      - { text: "[{server}] ", bold: true, color: "{server_color}" }
+      - { text: "{message}", bold: false, color: "white" }
   single_server:
     user_message:
-      - text: "<{display_name}> "
-        bold: false
-        color: "{role_color}"
-      - text: "{message}"
-        bold: false
-        color: "white"
+      - { text: "<{display_name}> ", bold: false, color: "{role_color}" }
+      - { text: "{message}", bold: false, color: "white" }
     system_message:
-      - text: "{message}"
-        bold: false
-        color: "white"
+      - { text: "{message}", bold: false, color: "white" }
 
 discord_to_minecraft:
-  response: # Original message format when replying to another user's message
-    - text: "    ┌──── "
-      bold: true
-      color: "dark_gray"
-    - text: "<{effective_name}> "
-      bold: false
-      color: "{role_color}"
-    - text: "{message}"
-      bold: false
-      color: "dark_gray"
-  forwarded: # Forwarded message notification; the forwarded content is quoted above with the response template
-    - text: "[Discord] "
-      bold: true
-      color: "blue"
-    - text: "{effective_name} "
-      bold: false
-      color: "{role_color}"
-    - text: "forwarded this message!"
-      bold: false
-      color: "gray"
+  response:  # Quoted content of replies and forwards
+    - { text: "    ┌──── ", bold: true, color: "dark_gray" }
+    - { text: "<{effective_name}> ", bold: false, color: "{role_color}" }
+    - { text: "{message}", bold: false, color: "dark_gray" }
+  forwarded:  # Notice below a forwarded message
+    - { text: "[Discord] ", bold: true, color: "blue" }
+    - { text: "{effective_name} ", bold: false, color: "{role_color}" }
+    - { text: "forwarded this message!", bold: false, color: "gray" }
   command:
-    - text: "[Discord] "
-      bold: true
-      color: "blue"
-    - text: "{effective_name} "
-      bold: false
-      color: "{role_color}"
-    - text: "executed [{command}] command!"
-      bold: false
-      color: "gray"
-  reaction: # Reaction message format
-    - text: "[Discord] "
-      bold: true
-      color: "blue"
-    - text: "{effective_name} "
-      bold: false
-      color: "{role_color}"
-    - text: "reacted "
-      bold: false
-      color: "gray"
-    - text: "{emoji}"
-      bold: false
-      color: "yellow"
-    - text: " to this message!"
-      bold: false
-      color: "gray"
-  edit: # Message edit notification format
-    - text: "[Discord] "
-      bold: true
-      color: "blue"
-    - text: "{effective_name} "
-      bold: false
-      color: "{role_color}"
-    - text: "edited this message! Edited message becomes:"
-      bold: false
-      color: "gray"
-  edited_message: # Edited message content format
-    - text: "    └──── "
-      bold: true
-      color: "dark_gray"
-    - text: "<{effective_name}> "
-      bold: false
-      color: "{role_color}"
-    - text: "{message}"
-      bold: false
-      color: "gray"
-  delete: # Message delete notification format
-    - text: "[Discord] "
-      bold: true
-      color: "blue"
-    - text: "A message sent by "
-      bold: false
-      color: "gray"
-    - text: "{effective_name} "
-      bold: false
-      color: "{role_color}"
-    - text: "has been deleted!"
-      bold: false
-      color: "gray"
+    - { text: "[Discord] ", bold: true, color: "blue" }
+    - { text: "{effective_name} ", bold: false, color: "{role_color}" }
+    - { text: "executed [{command}] command!", bold: false, color: "gray" }
+  reaction:
+    - { text: "[Discord] ", bold: true, color: "blue" }
+    - { text: "{effective_name} ", bold: false, color: "{role_color}" }
+    - { text: "reacted ", bold: false, color: "gray" }
+    - { text: "{emoji}", bold: false, color: "yellow" }
+    - { text: " to this message!", bold: false, color: "gray" }
+  edit:
+    - { text: "[Discord] ", bold: true, color: "blue" }
+    - { text: "{effective_name} ", bold: false, color: "{role_color}" }
+    - { text: "edited this message! Edited message becomes:", bold: false, color: "gray" }
+  edited_message:
+    - { text: "    └──── ", bold: true, color: "dark_gray" }
+    - { text: "<{effective_name}> ", bold: false, color: "{role_color}" }
+    - { text: "{message}", bold: false, color: "gray" }
+  delete:
+    - { text: "[Discord] ", bold: true, color: "blue" }
+    - { text: "A message sent by ", bold: false, color: "gray" }
+    - { text: "{effective_name} ", bold: false, color: "{role_color}" }
+    - { text: "has been deleted!", bold: false, color: "gray" }
 
-# These are for system_messages
-minecraft_to_xxxxx:
+minecraft_events:  # Minecraft event announcements
   server:
-    start: ":white_check_mark: **Server started!**"
-    stop: ":octagonal_sign: **Server stopped!**"
+    started: ":white_check_mark: **Server started!**"
+    stopped: ":octagonal_sign: **Server stopped!**"
   player:
     join: ":wave: **{display_name} joined the server**"
     quit: ":cry: **{display_name} left the server**"
@@ -163,9 +77,9 @@ minecraft_to_xxxxx:
       goal: ":partying_face: **{display_name} has reached the goal [{title}]**\\n       *{description}*"
     change_game_mode: ":arrows_counterclockwise: **{display_name} changed game mode to {mode}**"
   source:
+    # Discord uses this template. Other servers show the player name and action.
     me: ":eyes: **{action}**"
 
-# These are for user_messages
 minecraft_to_discord:
   user_message:
     enabled_fake_user_style:
@@ -179,17 +93,17 @@ minecraft_to_discord:
       standalone: "[{server}] <{display_name}> {message}"
       single_server: "<{display_name}> {message}"
 
-activity:
+bot_activity:
   all_servers_offline: "Minecraft (server offline)"
   at_least_one_server_online: "Minecraft ({online_player_count}/{max_player_count})"
 
-channel_topic_updating:
+channel_topics:
   all_servers_offline: ":octagonal_sign: Server offline | Last updated: <t:{last_update_time}:f>"
   at_least_one_server_online:
     standalone: ":white_check_mark: {online_player_count}/{max_player_count} player(s) online | {players_ever_joined} player(s) ever joined | {online_server_count} server(s) online [{online_server_list}] | Server started <t:{server_started_time}:R> | Last updated: <t:{last_update_time}:f>"
     single_server: ":white_check_mark: {online_player_count}/{max_player_count} player(s) online | {players_ever_joined} player(s) ever joined | Server started <t:{server_started_time}:R> | Last updated: <t:{last_update_time}:f>"
 
-voice_channels_updating:
+voice_channels:
   server_status:
     all_servers_offline: "Status: Offline"
     at_least_one_server_online:

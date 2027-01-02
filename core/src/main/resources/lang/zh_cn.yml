@@ -1,12 +1,5 @@
-# ==================================================
-# Discord-MC-Chat (DMCC)
-# By Xujiayao
-#
-# Internal Translations
-#
-# Code:     zh_cn
-# Language: 简体中文（中国大陆）
-# ==================================================
+# Discord-MC-Chat (DMCC) by Xujiayao
+# 简体中文（中国大陆）
 
 terminal:
   started: "交互式终端已启动。输入 \"help\" 查看可用命令列表。"
@@ -34,7 +27,7 @@ commands:
     server_not_ready: "Minecraft 服务器尚未准备就绪。"
     no_response: |
       DMCC 客户端没有返回任何响应。
-      
+
       这对部分 Minecraft 命令属正常现象。如预期应有响应，请执行 "{}" 命令检查 Minecraft 服务器日志。
   help:
     description: "显示可用命令列表"
@@ -50,17 +43,17 @@ commands:
     available_short: "发现 DMCC 有新版本 {} 可用！"
     available_full: |
       # :arrow_up: :partying_face: Discord-MC-Chat (DMCC) 新版本已发布！
-      
+
       ## 版本 {} -> {}
-      
+
       :clock4: 发布于 <t:{}:F>（<t:{}:R>）
-      
+
       :inbox_tray: [下载新版本](<{}>)
-      
+
       :clipboard: [查看更新日志](<{}>)
-      
+
       :warning: 升级须知：
-      
+
       {}
     up_to_date: "你目前使用的已是最新兼容的 DMCC 版本！"
     no_compatible: "没有适用于 Minecraft 版本 {} 的 DMCC 版本。"
@@ -75,7 +68,7 @@ commands:
     description: "查看 DMCC 及 Minecraft 服务器的运行状态"
     common_part: |
       ========== 运行状态 ==========
-      
+
       [DMCC]
         版本：{}
         模式：{}
@@ -166,7 +159,7 @@ commands:
     uuid_already_linked: "绑定失败。此 Minecraft 玩家已绑定到另一个 Discord 用户。"
     status_linked: "你已绑定 {0} 个 Minecraft 玩家：{1}"
     status_not_linked: "你尚未绑定任何 Minecraft 玩家。在 Minecraft 中执行 /dmcc link 获取验证码，然后在 Discord 上执行 /link <code> 完成绑定。"
-    limit_reached: "绑定失败。每个 Discord 用户最多只能绑定 {0} 个 Minecraft 玩家，你当前已绑定：{1}。执行 /unlink 解除已有绑定后重试。"
+    limit_reached: "绑定失败。每个 Discord 用户最多绑定 {0} 个 Minecraft 玩家，当前已绑定：{1}。解绑后请重新取码。"
   unlink:
     description: "解除你的 Minecraft 玩家与 Discord 用户的绑定"
     not_available: "此命令只能由 Minecraft 玩家或 Discord 用户使用。"
@@ -205,9 +198,9 @@ discord:
   manager:
     token_missing: "配置文件中未设置 Discord 机器人令牌。"
     init_interrupted: "Discord 机器人初始化被中断。"
-    waiting_ready: "正在等待 JDA 就绪。这可能需要一段时间...（理应在 1 分钟以内）"
+    waiting_ready: "正在等待 JDA 就绪…"
     ready: "Discord 机器人已就绪。登录标签为：\"{}\""
-    registering_commands: "正在注册 Discord DMCC 命令。这可能需要一段时间...（理应在 1 分钟以内）"
+    registering_commands: "正在向 Discord 注册 DMCC 命令…"
     commands_success: "Discord DMCC 命令注册成功！"
     commands_failed: "注册 Discord DMCC 命令失败。"
     presence_update_failed: "更新机器人状态失败：{}"
@@ -326,14 +319,14 @@ utils:
       edit_prompt: "请在重新加载 DMCC 之前编辑 \"{}\"。"
       mode_mismatch: "检测到模式不匹配。"
       mode_mismatch_detail: "期望的模式是 \"{}\"（来自 mode.yml 或环境），但 config.yml 是针对 \"{}\" 的。"
-      backup_prompt: "请备份并删除现有的 config.yml，以便 DMCC 生成新的正确文件。"
+      backup_prompt: "请备份并移走现有的 config.yml，以便 DMCC 生成当前模式的配置。"
       validation_failed: "config.yml 验证失败。"
       load_failed: "无法加载或验证配置。"
       path_not_found: "配置路径未找到：{}"
   yaml:
     unmodified: "配置文件未从默认模板修改。"
     version_mismatch: "配置版本不匹配。期望版本：{}，发现版本：{}"
-    upgrade_prompt: "请在 Discord-MC-Chat 文档中升级你的配置文件。"
+    upgrade_prompt: "请备份当前配置，再按新模板迁移设置。"
     unrecognized_keys: "你的配置文件包含以下未识别的键："
     missing_keys: "你的配置文件缺少以下必需的键："
     type_mismatch: "你的配置文件存在类型不匹配问题："

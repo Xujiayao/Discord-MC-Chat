@@ -114,9 +114,9 @@ public final class BotPresenceManager {
 			if (customMessages != null) {
 				String activityText;
 				if (onlineServerCount == 0) {
-					activityText = customMessages.path("activity").path("all_servers_offline").asString();
+					activityText = customMessages.path("bot_activity").path("all_servers_offline").asString();
 				} else {
-					activityText = customMessages.path("activity").path("at_least_one_server_online").asString();
+					activityText = customMessages.path("bot_activity").path("at_least_one_server_online").asString();
 				}
 
 				// A missing key makes asString() return "", and Activity.playing("") would clear the

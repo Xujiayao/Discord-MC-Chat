@@ -117,7 +117,7 @@ public final class DiscordMessageParser {
 		boolean isMultiLine = truncatedRaw.contains("\n");
 
 		return buildTemplateSegments(
-				customMessageNode("xxxxx_to_minecraft", "user_message"),
+				customMessageNode("minecraft_display", "user_message"),
 				text -> replacePlaceholders(text, effectiveName, roleColor),
 				color -> replacePlaceholders(color, effectiveName, roleColor),
 				(out, color, bold) -> {
@@ -308,7 +308,7 @@ public final class DiscordMessageParser {
 	}
 
 	public static String getMentionNotificationText(String effectiveName) {
-		JsonNode mentionedNode = customMessageNode("xxxxx_to_minecraft", "mentioned");
+		JsonNode mentionedNode = customMessageNode("minecraft_display", "mentioned");
 		String template = mentionedNode == null ? "" : mentionedNode.asString();
 		return template.replace("{effective_name}", effectiveName);
 	}

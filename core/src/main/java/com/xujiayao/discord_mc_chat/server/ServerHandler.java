@@ -157,11 +157,11 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 					switch (p.type) {
 						// Server events
 						case SERVER_STARTED -> {
-							handleMinecraftSystemMessage(p, clientName, "server.started", "server.start", false);
+							handleMinecraftSystemMessage(p, clientName, "server.started", "server.started", false);
 							BotPresenceManager.update();
 						}
 						case SERVER_STOPPING -> {
-							handleMinecraftSystemMessage(p, clientName, "server.stopped", "server.stop", false);
+							handleMinecraftSystemMessage(p, clientName, "server.stopped", "server.stopped", false);
 							if ("single_server".equals(ModeManager.getMode())) {
 								ChannelUpdateManager.updateOfflineForSingleServerShutdownAndWait();
 							}
@@ -497,7 +497,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 			return "";
 		}
 
-		String[] parts = ("minecraft_to_xxxxx." + lang).split("\\.");
+		String[] parts = ("minecraft_events." + lang).split("\\.");
 		JsonNode messageNode = customMessages;
 		for (String part : parts) {
 			messageNode = messageNode.path(part);

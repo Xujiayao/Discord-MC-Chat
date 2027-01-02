@@ -53,12 +53,12 @@ class ChatConfigTest {
 	void bothLocalesKeepTheTwoExplicitEchoTemplates() throws IOException {
 		for (String lang : Set.of("zh_cn", "en_us")) {
 			var messages = resource("custom_messages/" + lang);
-			assertEquals(2, messages.path("version").asInt());
+			assertEquals(3, messages.path("version").asInt());
 			assertFalse(messages.has("overwrite"));
 			for (String mode : Set.of("standalone", "single_server")) {
 				for (String key : Set.of("user_message", "system_message")) {
 					assertTrue(messages.path("echo_to_source").path(mode).path(key).isArray());
-					assertTrue(messages.path("xxxxx_to_minecraft").path(key).isArray());
+					assertTrue(messages.path("minecraft_display").path(key).isArray());
 				}
 			}
 		}

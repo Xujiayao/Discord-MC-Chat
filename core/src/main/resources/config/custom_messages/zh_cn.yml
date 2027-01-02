@@ -1,154 +1,71 @@
-# ==================================================
-# Discord-MC-Chat (DMCC)
-# By Xujiayao
-#
-# Custom Messages file for DMCC configuration version:
-# Do NOT change this value manually!
-version: 2
-#
-# Code:     zh_cn
-# Language: 简体中文（中国大陆）
-#
-# Discord-MC-Chat Docs:
+# Discord-MC-Chat (DMCC) by Xujiayao
 # https://dmcc.xujiayao.com/
-#
-# Only edit the items below if you know what you are doing!
-# ==================================================
+# 简体中文（中国大陆）
 
-xxxxx_to_minecraft:
+version: 3  # Do not edit
+
+minecraft_display:  # 来自 Discord 和其他 Minecraft 服务器的消息
   mentioned: "{effective_name} 提及了你！"
   user_message:
-    - text: "[{server}] "
-      bold: true
-      color: "{server_color}"
-    - text: "<{effective_name}> "
-      bold: false
-      color: "{role_color}"
-    - text: "{message}"
-      bold: false
-      color: "gray"
+    - { text: "[{server}] ", bold: true, color: "{server_color}" }
+    - { text: "<{effective_name}> ", bold: false, color: "{role_color}" }
+    - { text: "{message}", bold: false, color: "gray" }
   system_message:
-    - text: "[{server}] "
-      bold: true
-      color: "{server_color}"
-    - text: "{message}"
-      bold: false
-      color: "gray"
+    - { text: "[{server}] ", bold: true, color: "{server_color}" }
+    - { text: "{message}", bold: false, color: "gray" }
 
-echo_to_source: # 仅用于命令和游戏模式的独立回显，不接管普通玩家聊天
+echo_to_source:  # 本服命令和游戏模式回显
   standalone:
     user_message:
-      - text: "[{server}] "
-        bold: true
-        color: "{server_color}"
-      - text: "<{display_name}> "
-        bold: false
-        color: "{role_color}"
-      - text: "{message}"
-        bold: false
-        color: "white"
+      - { text: "[{server}] ", bold: true, color: "{server_color}" }
+      - { text: "<{display_name}> ", bold: false, color: "{role_color}" }
+      - { text: "{message}", bold: false, color: "white" }
     system_message:
-      - text: "[{server}] "
-        bold: true
-        color: "{server_color}"
-      - text: "{message}"
-        bold: false
-        color: "white"
+      - { text: "[{server}] ", bold: true, color: "{server_color}" }
+      - { text: "{message}", bold: false, color: "white" }
   single_server:
     user_message:
-      - text: "<{display_name}> "
-        bold: false
-        color: "{role_color}"
-      - text: "{message}"
-        bold: false
-        color: "white"
+      - { text: "<{display_name}> ", bold: false, color: "{role_color}" }
+      - { text: "{message}", bold: false, color: "white" }
     system_message:
-      - text: "{message}"
-        bold: false
-        color: "white"
+      - { text: "{message}", bold: false, color: "white" }
 
 discord_to_minecraft:
-  response:
-    - text: "    ┌──── "
-      bold: true
-      color: "dark_gray"
-    - text: "<{effective_name}> "
-      bold: false
-      color: "{role_color}"
-    - text: "{message}"
-      bold: false
-      color: "dark_gray"
-  forwarded: # 转发消息提示；被转发的原消息内容通过 response 模板以引用形式显示
-    - text: "[Discord] "
-      bold: true
-      color: "blue"
-    - text: "{effective_name} "
-      bold: false
-      color: "{role_color}"
-    - text: "转发了一条消息！"
-      bold: false
-      color: "gray"
+  response:  # 回复和转发的引用内容
+    - { text: "    ┌──── ", bold: true, color: "dark_gray" }
+    - { text: "<{effective_name}> ", bold: false, color: "{role_color}" }
+    - { text: "{message}", bold: false, color: "dark_gray" }
+  forwarded:  # 引用下方的转发提示
+    - { text: "[Discord] ", bold: true, color: "blue" }
+    - { text: "{effective_name} ", bold: false, color: "{role_color}" }
+    - { text: "转发了一条消息！", bold: false, color: "gray" }
   command:
-    - text: "[Discord] "
-      bold: true
-      color: "blue"
-    - text: "{effective_name} "
-      bold: false
-      color: "{role_color}"
-    - text: "执行了 [{command}] 命令！"
-      bold: false
-      color: "gray"
+    - { text: "[Discord] ", bold: true, color: "blue" }
+    - { text: "{effective_name} ", bold: false, color: "{role_color}" }
+    - { text: "执行了 [{command}] 命令！", bold: false, color: "gray" }
   reaction:
-    - text: "[Discord] "
-      bold: true
-      color: "blue"
-    - text: "{effective_name} "
-      bold: false
-      color: "{role_color}"
-    - text: "对此消息做出了 "
-      bold: false
-      color: "gray"
-    - text: "{emoji}"
-      bold: false
-      color: "yellow"
-    - text: " 反应！"
-      bold: false
-      color: "gray"
+    - { text: "[Discord] ", bold: true, color: "blue" }
+    - { text: "{effective_name} ", bold: false, color: "{role_color}" }
+    - { text: "对此消息做出了 ", bold: false, color: "gray" }
+    - { text: "{emoji}", bold: false, color: "yellow" }
+    - { text: " 反应！", bold: false, color: "gray" }
   edit:
-    - text: "[Discord] "
-      bold: true
-      color: "blue"
-    - text: "{effective_name} "
-      bold: false
-      color: "{role_color}"
-    - text: "编辑了此消息！编辑后的消息为："
-      bold: false
-      color: "gray"
+    - { text: "[Discord] ", bold: true, color: "blue" }
+    - { text: "{effective_name} ", bold: false, color: "{role_color}" }
+    - { text: "编辑了此消息！编辑后的消息为：", bold: false, color: "gray" }
   edited_message:
-    - text: "    └──── "
-      bold: true
-      color: "dark_gray"
-    - text: "<{effective_name}> "
-      bold: false
-      color: "{role_color}"
-    - text: "{message}"
-      bold: false
-      color: "gray"
+    - { text: "    └──── ", bold: true, color: "dark_gray" }
+    - { text: "<{effective_name}> ", bold: false, color: "{role_color}" }
+    - { text: "{message}", bold: false, color: "gray" }
   delete:
-    - text: "[Discord] "
-      bold: true
-      color: "blue"
-    - text: "{effective_name} "
-      bold: false
-      color: "{role_color}"
-    - text: "发送的消息已被删除！"
-      bold: false
-      color: "gray"
+    - { text: "[Discord] ", bold: true, color: "blue" }
+    - { text: "{effective_name} ", bold: false, color: "{role_color}" }
+    - { text: "发送的消息已被删除！", bold: false, color: "gray" }
 
-minecraft_to_xxxxx:
+minecraft_events:  # Minecraft 事件公告
   server:
-    start: ":white_check_mark: **服务器已启动！**"
-    stop: ":octagonal_sign: **服务器已关闭！**"
+    started: ":white_check_mark: **服务器已启动！**"
+    stopped: ":octagonal_sign: **服务器已关闭！**"
   player:
     join: ":wave: **{display_name} 加入了服务器**"
     quit: ":cry: **{display_name} 离开了服务器**"
@@ -159,6 +76,7 @@ minecraft_to_xxxxx:
       goal: ":partying_face: **{display_name} 达成了目标 [{title}]**\\n       *{description}*"
     change_game_mode: ":arrows_counterclockwise: **{display_name} 切换游戏模式为 {mode}**"
   source:
+    # Discord 使用下方模板；跨服消息直接显示玩家名和动作。
     me: ":eyes: **{action}**"
 
 minecraft_to_discord:
@@ -174,17 +92,17 @@ minecraft_to_discord:
       standalone: "[{server}] <{display_name}> {message}"
       single_server: "<{display_name}> {message}"
 
-activity:
+bot_activity:
   all_servers_offline: "Minecraft (服务器离线)"
   at_least_one_server_online: "Minecraft ({online_player_count}/{max_player_count})"
 
-channel_topic_updating:
+channel_topics:
   all_servers_offline: ":octagonal_sign: 服务器离线 | 最后更新于：<t:{last_update_time}:f>"
   at_least_one_server_online:
     standalone: ":white_check_mark: {online_player_count}/{max_player_count} 位玩家在线 | {players_ever_joined} 位玩家曾加入过 | {online_server_count} 个服务器在线 [{online_server_list}] | 服务器启动于 <t:{server_started_time}:R> | 最后更新于：<t:{last_update_time}:f>"
     single_server: ":white_check_mark: {online_player_count}/{max_player_count} 位玩家在线 | {players_ever_joined} 位玩家曾加入过 | 服务器启动于 <t:{server_started_time}:R> | 最后更新于：<t:{last_update_time}:f>"
 
-voice_channels_updating:
+voice_channels:
   server_status:
     all_servers_offline: "状态：离线"
     at_least_one_server_online:

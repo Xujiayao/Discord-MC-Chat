@@ -84,7 +84,7 @@ public final class MinecraftMessageParser {
 	}
 
 	public static String getMentionNotificationText(String senderDisplayName) {
-		JsonNode mentionedNode = customMessageNode("xxxxx_to_minecraft", "mentioned");
+		JsonNode mentionedNode = customMessageNode("minecraft_display", "mentioned");
 		String template = mentionedNode == null ? "{effective_name} mentioned you!" : mentionedNode.asString("{effective_name} mentioned you!");
 		return template.replace("{effective_name}", senderDisplayName);
 	}
@@ -94,7 +94,7 @@ public final class MinecraftMessageParser {
 	                                                         String roleColor,
 	                                                         List<TextSegment> parsedMessageSegments) {
 		return buildTemplateSegments(
-				customMessageNode("xxxxx_to_minecraft", "user_message"),
+				customMessageNode("minecraft_display", "user_message"),
 				serverName,
 				effectiveName,
 				roleColor,
@@ -104,7 +104,7 @@ public final class MinecraftMessageParser {
 
 	public static List<TextSegment> buildSystemMessageSegments(String serverName, List<TextSegment> parsedMessageSegments) {
 		return buildTemplateSegments(
-				customMessageNode("xxxxx_to_minecraft", "system_message"),
+				customMessageNode("minecraft_display", "system_message"),
 				serverName,
 				"",
 				"white",
