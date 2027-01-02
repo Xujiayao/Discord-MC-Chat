@@ -41,6 +41,9 @@ processResources {
 }
 
 dependencies {
+    testImplementation "org.junit.jupiter:junit-jupiter:${junit_version}"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+
     shadow api("net.dv8tion:JDA:${jda_version}") {
         exclude module: "opus-java" // for encoding audio into opus
         exclude module: "tink" // for encrypting and decrypting audio
@@ -58,6 +61,12 @@ dependencies {
     shadow api("io.netty:netty-handler:${netty_version}")
 
     shadow api("net.fellbaum:jemoji:${jemoji_version}")
+}
+
+test {
+    useJUnitPlatform()
+    testLogging.showStandardStreams = true
+    workingDir = layout.buildDirectory.get().asFile
 }
 
 jar {

@@ -25,19 +25,4 @@ subprojects {
         options.encoding = "UTF-8"
     }
 
-    dependencies {
-        testImplementation "org.junit.jupiter:junit-jupiter:${junit_version}"
-        testRuntimeOnly "org.junit.platform:junit-platform-launcher"
-    }
-
-    tasks.named("test") {
-        useJUnitPlatform()
-
-        testLogging {
-            showStandardStreams = true
-        }
-
-        // Keep DMCC's test logs out of the source tree.
-        workingDir = layout.buildDirectory.get().asFile
-    }
 }
