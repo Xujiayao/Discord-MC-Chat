@@ -3,7 +3,6 @@ package com.xujiayao.discord_mc_chat.minecraft.events;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
-import com.xujiayao.discord_mc_chat.Constants;
 import com.xujiayao.discord_mc_chat.DMCC;
 import com.xujiayao.discord_mc_chat.client.ChatSession;
 import com.xujiayao.discord_mc_chat.config.I18nManager;
@@ -12,7 +11,7 @@ import com.xujiayao.discord_mc_chat.events.EventManager;
 import com.xujiayao.discord_mc_chat.minecraft.chat.ChatAttempt;
 import com.xujiayao.discord_mc_chat.minecraft.commands.ConsoleCommands;
 import com.xujiayao.discord_mc_chat.minecraft.commands.MinecraftCommands;
-import com.xujiayao.discord_mc_chat.minecraft.linking.LoginGate;
+import com.xujiayao.discord_mc_chat.minecraft.linking.MinecraftLinkHandler;
 import com.xujiayao.discord_mc_chat.minecraft.linking.PlayerFreezeManager;
 import com.xujiayao.discord_mc_chat.minecraft.translations.TranslationManager;
 import com.xujiayao.discord_mc_chat.network.NetworkManager;
@@ -88,6 +87,7 @@ public final class MinecraftEventHandler {
 	}
 
 	public static void init() {
+		MinecraftLinkHandler.register(() -> serverInstance);
 		ConsoleCommands.register(() -> console);
 		EventManager.register(MinecraftEvents.ServerStarted.class, event -> {
 			serverInstance = event.minecraftServer();
@@ -227,16 +227,8 @@ public final class MinecraftEventHandler {
 			NetworkManager.sendPacketToServer(new MinecraftEventPacket(MinecraftEventPacket.MessageType.PLAYER_COMMAND, placeholders));
 		});
 
-		EventManager.register(MinecraftEvents.SourceSay.class, event -> {
-			Map<String, String> placeholders = Map.of(
-					"player_uuid", event.commandContext().getSource().getEntity() instanceof ServerPlayer player ? player.getStringUUID() : "",
-					"player_name", event.commandContext().getSource().getTextName(),
-					"display_name", event.commandContext().getSource().getDisplayName().getString(),
-					"player_textures", playerAvatarIdentifier(event.commandContext().getSource()),
-					"message", TranslationManager.get(event.playerChatMessage().decoratedContent())
-			);
-			NetworkManager.sendPacketToServer(new MinecraftEventPacket(MinecraftEventPacket.MessageType.SOURCE_SAY, placeholders));
-		});
+		EventManager.register(MinecraftEvents.SourceSay.class, event -> sendCommandOutput(
+				MinecraftEventPacket.MessageType.SOURCE_SAY, event.commandContext().getSource(), event.playerChatMessage().decoratedContent()));
 
 		EventManager.register(MinecraftEvents.SourceTellRaw.class, event -> {
 			Map<String, String> placeholders = Map.of(
@@ -249,16 +241,8 @@ public final class MinecraftEventHandler {
 			NetworkManager.sendPacketToServer(new MinecraftEventPacket(MinecraftEventPacket.MessageType.SOURCE_TELL_RAW, placeholders));
 		});
 
-		EventManager.register(MinecraftEvents.SourceMsg.class, event -> {
-			Map<String, String> placeholders = Map.of(
-					"player_uuid", event.commandContext().getSource().getEntity() instanceof ServerPlayer player ? player.getStringUUID() : "",
-					"player_name", event.commandContext().getSource().getTextName(),
-					"display_name", event.commandContext().getSource().getDisplayName().getString(),
-					"player_textures", playerAvatarIdentifier(event.commandContext().getSource()),
-					"message", TranslationManager.get(event.playerChatMessage().decoratedContent())
-			);
-			NetworkManager.sendPacketToServer(new MinecraftEventPacket(MinecraftEventPacket.MessageType.SOURCE_MSG, placeholders));
-		});
+		EventManager.register(MinecraftEvents.SourceMsg.class, event -> sendCommandOutput(
+				MinecraftEventPacket.MessageType.SOURCE_MSG, event.commandContext().getSource(), event.playerChatMessage().decoratedContent()));
 
 		EventManager.register(MinecraftEvents.SourceMe.class, event -> {
 			Map<String, String> placeholders = Map.of(
@@ -278,81 +262,6 @@ public final class MinecraftEventHandler {
 			TranslationManager.init();
 		});
 
-		// ===== Account Linking Response Events =====
-
-		EventManager.register(CoreEvents.LinkCodeResponseEvent.class, event -> {
-			// A player who is still logging in has no ServerPlayer yet: the answer releases the login
-			// that is waiting for it, and must not be looked up in the player list
-			if (LoginGate.onResponse(event)) {
-				return;
-			}
-
-			if (serverInstance == null) return;
-
-			serverInstance.execute(() -> {
-				try {
-					UUID uuid = UUID.fromString(event.playerUuid());
-					ServerPlayer player = serverInstance.getPlayerList().getPlayer(uuid);
-					if (player != null) {
-						if (event.alreadyLinked()) {
-							// A join check stays silent: the player did not ask for anything, and
-							// there is nothing for them to do about an existing link.
-							if (!event.joinCheck()) {
-								player.sendSystemMessage(buildAlreadyLinkedMessage(event.discordName()));
-							}
-						} else if (event.code() != null) {
-							holdUnlinkedPlayer(player, event.code(), event.joinCheck());
-						}
-					}
-				} catch (Exception ignored) {
-				}
-			});
-		});
-
-		EventManager.register(CoreEvents.UnlinkResponseEvent.class, event -> {
-			if (serverInstance == null) return;
-
-			serverInstance.execute(() -> {
-				try {
-					UUID uuid = UUID.fromString(event.playerUuid());
-					ServerPlayer player = serverInstance.getPlayerList().getPlayer(uuid);
-					if (player != null) {
-						if (event.success()) {
-							player.sendSystemMessage(Component.literal(
-									I18nManager.getDmccTranslation("commands.unlink.success_minecraft", event.discordName())));
-						} else {
-							player.sendSystemMessage(Component.literal(
-									I18nManager.getDmccTranslation("commands.unlink.not_linked")));
-						}
-					}
-				} catch (Exception ignored) {
-				}
-			});
-		});
-
-		// ===== Account Linking State Pushes =====
-
-		EventManager.register(CoreEvents.LinkStateEvent.class, event -> {
-			if (serverInstance == null) return;
-
-			serverInstance.execute(() -> {
-				try {
-					UUID uuid = UUID.fromString(event.playerUuid());
-					ServerPlayer player = serverInstance.getPlayerList().getPlayer(uuid);
-					// Only a successful link releases a player: being unlinked while playing never
-					// freezes or kicks anyone, the next join takes care of that.
-					if (player != null && event.linked()) {
-						if (PlayerFreezeManager.isFrozen(player)) {
-							PlayerFreezeManager.unfreeze(player);
-							player.sendSystemMessage(Component.literal(
-									I18nManager.getDmccTranslation("linking.require_linking.released")));
-						}
-					}
-				} catch (Exception ignored) {
-				}
-			});
-		});
-
 		// ===== OP Level Sync =====
 
 		EventManager.register(CoreEvents.OpSyncEvent.class, event -> {
@@ -368,8 +277,6 @@ public final class MinecraftEventHandler {
 						try {
 							NameAndId user = entry.getUser();
 							if (user == null) continue;
-							// id() already is the UUID; the previous String round trip only added a
-							// per-entry parse and a failure mode for non-canonical UUID strings
 							UUID uuid = user.id();
 							int level = entry.permissions().level().id();
 							if (level >= 0) currentOpLevels.put(uuid, level);
@@ -415,8 +322,6 @@ public final class MinecraftEventHandler {
 						int level = e.getValue();
 						Optional<NameAndId> nameAndIdOpt = serverInstance.services().nameToIdCache().get(uuid);
 						if (nameAndIdOpt.isEmpty()) {
-							// An OP entry needs a name, so this account previously kept its old level with no
-							// trace at all; the player stays unsynced until the next successful sync
 							LOGGER.warn(I18nManager.getDmccTranslation("minecraft.events.op_sync_unknown_player", level, uuid));
 							continue;
 						}
@@ -524,6 +429,15 @@ public final class MinecraftEventHandler {
 		});
 	}
 
+	private static void sendCommandOutput(MinecraftEventPacket.MessageType type, CommandSourceStack source, Component content) {
+		NetworkManager.sendPacketToServer(new MinecraftEventPacket(type, Map.of(
+				"player_uuid", source.getEntity() instanceof ServerPlayer player ? player.getStringUUID() : "",
+				"player_name", source.getTextName(),
+				"display_name", source.getDisplayName().getString(),
+				"player_textures", playerAvatarIdentifier(source),
+				"message", TranslationManager.get(content))));
+	}
+
 	private static void broadcast(PlayerList playerList, Component component) {
 		for (ServerPlayer player : playerList.getPlayers()) {
 			player.sendSystemMessage(component);
@@ -565,46 +479,6 @@ public final class MinecraftEventHandler {
 				}
 			}
 		}
-	}
-
-	private static Component buildNotLinkedMessage(String code) {
-		String command = "/link code: " + code;
-		return Component.empty()
-				.append(Component.literal(I18nManager.getDmccTranslation("linking.message.not_linked_1")))
-				.append(buildClickable(command, new ClickEvent.CopyToClipboard(command), "linking.tooltip.click_to_copy"))
-				.append(Component.literal(I18nManager.getDmccTranslation("linking.message.not_linked_2")))
-				.append(buildClickable("/dmcc link", new ClickEvent.SuggestCommand("/dmcc link"), "linking.tooltip.click_to_run"))
-				.append(Component.literal(I18nManager.getDmccTranslation("linking.message.not_linked_3")));
-	}
-
-	private static Component buildAlreadyLinkedMessage(String discordName) {
-		return Component.empty()
-				.append(Component.literal(I18nManager.getDmccTranslation("linking.message.already_linked_1", discordName)))
-				.append(buildClickable("/dmcc unlink", new ClickEvent.SuggestCommand("/dmcc unlink"), "linking.tooltip.click_to_run"))
-				.append(Component.literal(I18nManager.getDmccTranslation("linking.message.already_linked_2")));
-	}
-
-	private static Component buildClickable(String text, ClickEvent clickEvent, String tooltipKey) {
-		return Component.literal("[" + text + "]").withStyle(style -> style
-				.withClickEvent(clickEvent)
-				.withHoverEvent(new HoverEvent.ShowText(
-						Component.literal(I18nManager.getDmccTranslation(tooltipKey))))
-				.withColor(ChatFormatting.GREEN));
-	}
-
-	/**
-	 * Applies the configured policy to a player who joined without a linked Discord account. Only the
-	 * join check is enforced: a player who is already playing is never frozen later on. The kick
-	 * policy never reaches this method, it is applied while the player is still logging in.
-	 */
-	private static void holdUnlinkedPlayer(ServerPlayer player, String code, boolean joinCheck) {
-		if (joinCheck && Constants.REQUIRE_LINKING_ENABLED.get() && "freeze".equals(Constants.UNLINKED_PLAYER_ACTION.get())) {
-			PlayerFreezeManager.freeze(player);
-			player.sendSystemMessage(Component.literal(
-					I18nManager.getDmccTranslation("linking.require_linking.frozen")));
-		}
-
-		player.sendSystemMessage(buildNotLinkedMessage(code));
 	}
 
 	/**
