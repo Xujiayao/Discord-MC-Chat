@@ -87,6 +87,8 @@ public final class LoginGate {
 
 	/** A pending login consumes its reply before an online player lookup. */
 	static boolean onResponse(UUID id, CoreEvents.LinkCodeResponseEvent event) {
+		// A manual lookup can finish after the same account starts a new login.
+		if (!event.joinCheck()) return false;
 		Pending pending = PENDING.get(id);
 		if (pending == null) {
 			return false;
