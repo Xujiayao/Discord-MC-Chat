@@ -28,10 +28,13 @@ if (rootProject.file('.git').exists()) {
 }
 
 processResources {
-    inputs.properties(buildIdentity)
-    filesMatching('dmcc_build.properties') {
-        expand(buildIdentity)
+    def versions = ['mod_version', 'jda_version', 'slf4j_api_version', 'jackson_version',
+                    'okhttp_version', 'netty_version', 'jemoji_version'].collectEntries {
+        [(it): providers.gradleProperty(it).get()]
     }
+    inputs.properties(buildIdentity + versions)
+    filesMatching('dmcc_build.properties') { expand(buildIdentity) }
+    filesMatching(['dmcc_version.txt', 'META-INF/THIRD-PARTY-LICENSES.txt']) { expand(versions) }
 }
 
 dependencies {
@@ -39,10 +42,6 @@ dependencies {
         exclude module: "opus-java" // for encoding audio into opus
         exclude module: "tink" // for encrypting and decrypting audio
         exclude module: "slf4j-api"
-// TODO
-//        exclude module: "jackson-core"
-//        exclude module: "jackson-databind"
-//        exclude module: "jackson-annotations"
         exclude module: "okhttp"
     }
 
@@ -89,10 +88,8 @@ shadowJar {
     exclude "META-INF/*kotlin_module*"
     exclude "META-INF/io.netty.versions.properties"
 
-    // TODO to be removed
+    // TODO: Review Jackson 2 dependencies and shared annotations when JDA migrates to Jackson 3.
     relocate "com.fasterxml", "dmcc_dep.com.fasterxml"
-
-    // Classes
     relocate "com.neovisionaries", "dmcc_dep.com.neovisionaries"
     relocate "gnu.trove", "dmcc_dep.gnu.trove"
     relocate "io.netty", "dmcc_dep.io.netty"
@@ -109,7 +106,6 @@ shadowJar {
     relocate "org.snakeyaml", "dmcc_dep.org.snakeyaml"
     relocate "tools.jackson", "dmcc_dep.tools.jackson"
 
-    // Resources
     relocate "jemoji", "dmcc_dep.jemoji"
 
     from "../LICENSE"

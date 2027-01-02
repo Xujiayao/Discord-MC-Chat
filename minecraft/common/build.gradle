@@ -1,11 +1,6 @@
-// Shared Minecraft code (commands, event handlers, mixins, translations).
-// Loom is only used here to obtain the Minecraft classes and the Mixin annotations on the
-// compile classpath; nothing in this module references a loader API, so the classes it
-// produces are loadable by Fabric and NeoForge alike.
 apply plugin: "net.fabricmc.fabric-loom"
 
-// Keep both production and test classpaths honest: using a client-only class must
-// fail at compile time, not on a player's dedicated server.
+// Reject references to client-only classes at compile time.
 loom {
     serverOnlyMinecraftJar()
 }
@@ -17,8 +12,7 @@ base {
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
 
-    // The Mixin API arrives transitively with the loader; the loader itself is provided at
-    // runtime by the platform module that ships this code.
+    // The loader supplies Mixin annotations; common code stays loader-independent.
     compileOnly "net.fabricmc:fabric-loader:${project.loader_version}"
 
     implementation project(":core")

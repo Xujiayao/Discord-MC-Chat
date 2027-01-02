@@ -72,9 +72,9 @@ minecraft_events:  # Minecraft event announcements
     quit: ":cry: **{display_name} left the server**"
     die: ":skull: **{death_message}**"
     advancement:
-      task: ":partying_face: **{display_name} has made the advancement [{title}]**\\n       *{description}*"
-      challenge: ":partying_face: **{display_name} has completed the challenge [{title}]**\\n       *{description}*"
-      goal: ":partying_face: **{display_name} has reached the goal [{title}]**\\n       *{description}*"
+      task: ":partying_face: **{display_name} has made the advancement [{title}]**\n       *{description}*"
+      challenge: ":partying_face: **{display_name} has completed the challenge [{title}]**\n       *{description}*"
+      goal: ":partying_face: **{display_name} has reached the goal [{title}]**\n       *{description}*"
     change_game_mode: ":arrows_counterclockwise: **{display_name} changed game mode to {mode}**"
   source:
     # Discord uses this template. Other servers show the player name and action.
