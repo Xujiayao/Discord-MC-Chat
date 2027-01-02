@@ -27,6 +27,8 @@ import static com.xujiayao.discord_mc_chat.Constants.JSON_MAPPER;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
+ * Checks the release manifest and announces compatible updates.
+ *
  * @author Xujiayao
  */
 public final class UpdateCheckManager {
@@ -37,9 +39,7 @@ public final class UpdateCheckManager {
 	private static ScheduledExecutorService updateExecutor;
 	private static ScheduledFuture<?> updateTask;
 
-	// Bumped by every start() and shutdown(). A task only notifies while the generation it was scheduled
-	// under is still current: cancel(false) cannot interrupt a check that is already running, so without
-	// this a check left over from before a reload could still broadcast a notification.
+	// An in-flight HTTP request can finish after reload.
 	private static volatile int updateGeneration;
 
 	private static String lastAutoNotifiedVersion;
@@ -53,11 +53,9 @@ public final class UpdateCheckManager {
 			return;
 		}
 
-		// New generation: the tasks of the previous one may still be running and must no longer notify.
-		updateGeneration++;
+		int generation = ++updateGeneration;
 
 		if (updateExecutor == null || updateExecutor.isShutdown()) {
-			// Use the shared factory so the thread inherits the Mod ClassLoader (required under Fabric).
 			updateExecutor = Executors.newSingleThreadScheduledExecutor(ExecutorServiceUtils.newThreadFactory("DMCC-UpdateCheck"));
 		}
 
@@ -66,13 +64,8 @@ public final class UpdateCheckManager {
 		}
 
 		updateTask = updateExecutor.scheduleWithFixedDelay(() -> {
-			int generation = updateGeneration;
-			if (generation != updateGeneration) {
-				// Superseded by a newer start()/shutdown() while this task was being dispatched.
-				return;
-			}
+			if (generation != updateGeneration) return;
 			try {
-				// checkAndNotify() itself only notifies when the generation is still current.
 				checkAndNotify(true, generation);
 			} catch (Exception e) {
 				if (generation == updateGeneration) {
@@ -83,7 +76,6 @@ public final class UpdateCheckManager {
 	}
 
 	public static void shutdown() {
-		// Invalidate every task already scheduled, so none of them can notify after the shutdown.
 		updateGeneration++;
 		if (updateTask != null) {
 			updateTask.cancel(false);
@@ -110,13 +102,9 @@ public final class UpdateCheckManager {
 	private static CheckResult checkAndNotify(boolean auto, int generation) throws Exception {
 		CheckResult result = check();
 
-		if (auto && generation != updateGeneration) {
-			// The scheduler was restarted or shut down while this check was running: report the result to
-			// the caller, but stay silent so the reload does not produce a notification from a dead task.
-			return result;
-		}
+		if (generation != updateGeneration || result.status() != CheckStatus.AVAILABLE) return result;
 
-		if (auto && result.status() == CheckStatus.AVAILABLE) {
+		if (auto) {
 			if (!result.version().equals(lastAutoNotifiedVersion)) {
 				lastAutoNotifiedVersion = result.version();
 				autoNotificationCount = 3;
@@ -126,7 +114,7 @@ public final class UpdateCheckManager {
 			if (autoNotificationCount % 4 == 0) {
 				notify(result);
 			}
-		} else if (result.status() == CheckStatus.AVAILABLE) {
+		} else {
 			notify(result);
 		}
 
@@ -142,25 +130,13 @@ public final class UpdateCheckManager {
 			return CheckResult.noCompatible(minecraftVersion);
 		}
 
-		return findNewestCompatibleRelease(versionsNode, minecraftVersion);
+		return findNewestCompatibleRelease(versionsNode, minecraftVersion, Constants.VERSION);
 	}
 
-	/**
-	 * Picks the release a compatible Minecraft version should be told about.
-	 *
-	 * @param versionsNode     The {@code versions} array of the update manifest.
-	 * @param minecraftVersion The Minecraft version that has to be compatible.
-	 * @return The result describing the newest compatible release, an up-to-date result for the running
-	 * version, or a no-compatible-release result.
-	 */
-	private static CheckResult findNewestCompatibleRelease(JsonNode versionsNode, String minecraftVersion) {
-		// versions.json is not ordered, so a compatible entry is not necessarily an update: keep the newest
-		// entry that is also newer than the running build and only report it once every entry was seen.
-		String newestVersion = null;
-		String newestNotes = null;
-		String newestChangelogUrl = null;
-		String newestDownloadUrl = null;
-		long newestPublishedAt = 0L;
+	static CheckResult findNewestCompatibleRelease(JsonNode versionsNode, String minecraftVersion, String runningVersion) {
+		boolean currentFound = false;
+		JsonNode newest = null;
+		String newestVersion = runningVersion;
 
 		for (JsonNode versionNode : versionsNode) {
 			if (!matchesMinecraftVersion(versionNode.path("compatibility"), minecraftVersion)) {
@@ -172,27 +148,20 @@ public final class UpdateCheckManager {
 				continue;
 			}
 
-			if (version.equals(Constants.VERSION)) {
-				return CheckResult.upToDate(version);
+			if (version.equals(runningVersion)) {
+				currentFound = true;
+			} else if (compareVersionNumbers(version, newestVersion) > 0) {
+				newest = versionNode;
+				newestVersion = version;
 			}
-
-			if (compareVersionNumbers(version, Constants.VERSION) <= 0
-					|| (newestVersion != null && compareVersionNumbers(version, newestVersion) <= 0)) {
-				continue;
-			}
-
-			newestVersion = version;
-			newestNotes = resolveReleaseNotes(versionNode.path("notes"));
-			newestChangelogUrl = versionNode.path("changelog_url").asString("");
-			newestDownloadUrl = versionNode.path("download_url").asString("");
-			newestPublishedAt = versionNode.path("published_at").asLong(0L);
 		}
 
-		if (newestVersion != null) {
-			return CheckResult.available(newestVersion, newestNotes, newestChangelogUrl, newestDownloadUrl, newestPublishedAt);
+		if (newest == null) {
+			return currentFound ? CheckResult.upToDate(runningVersion) : CheckResult.noCompatible(minecraftVersion);
 		}
-
-		return CheckResult.noCompatible(minecraftVersion);
+		return CheckResult.available(newestVersion, resolveReleaseNotes(newest.path("notes")),
+				newest.path("changelog_url").asString(""), newest.path("download_url").asString(""),
+				newest.path("published_at").asLong(0L));
 	}
 
 	/**
@@ -240,7 +209,7 @@ public final class UpdateCheckManager {
 			return 0;
 		}
 
-		// One string ran out of segments: 3.0.0 still beats 3.0.0-beta.3, while 3.0.0.0 equals 3.0.0.
+		// A final release sorts above its prereleases.
 		String next = partsA.length > partsB.length ? partsA[shared] : partsB[shared];
 		if (next.isEmpty()) {
 			return 0;
@@ -372,13 +341,15 @@ public final class UpdateCheckManager {
 				.collect(Collectors.joining("\n"));
 	}
 
-	private enum CheckStatus {
+	/** Outcome of a version manifest lookup. */
+	enum CheckStatus {
 		AVAILABLE,
 		UP_TO_DATE,
 		NO_COMPATIBLE,
 		FAILED
 	}
 
+	/** Short command reply and full announcement for a version check. */
 	public record CheckResult(
 			CheckStatus status,
 			String message,
