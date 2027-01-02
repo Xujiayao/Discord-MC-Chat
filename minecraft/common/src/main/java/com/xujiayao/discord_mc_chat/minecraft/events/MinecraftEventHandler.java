@@ -2,9 +2,6 @@ package com.xujiayao.discord_mc_chat.minecraft.events;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
-import com.mojang.brigadier.suggestion.Suggestion;
-import com.mojang.brigadier.suggestion.Suggestions;
-import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.serialization.JsonOps;
 import com.xujiayao.discord_mc_chat.Constants;
 import com.xujiayao.discord_mc_chat.DMCC;
@@ -13,6 +10,7 @@ import com.xujiayao.discord_mc_chat.config.I18nManager;
 import com.xujiayao.discord_mc_chat.events.CoreEvents;
 import com.xujiayao.discord_mc_chat.events.EventManager;
 import com.xujiayao.discord_mc_chat.minecraft.chat.ChatAttempt;
+import com.xujiayao.discord_mc_chat.minecraft.commands.ConsoleCommands;
 import com.xujiayao.discord_mc_chat.minecraft.commands.MinecraftCommands;
 import com.xujiayao.discord_mc_chat.minecraft.linking.LoginGate;
 import com.xujiayao.discord_mc_chat.minecraft.linking.PlayerFreezeManager;
@@ -23,13 +21,10 @@ import com.xujiayao.discord_mc_chat.network.packets.ChatPackets;
 import com.xujiayao.discord_mc_chat.network.packets.CommandPackets.Link.RequestPacket;
 import com.xujiayao.discord_mc_chat.network.packets.EventPackets.MinecraftEventPacket;
 import com.xujiayao.discord_mc_chat.server.message.MinecraftMessageParser;
-import com.xujiayao.discord_mc_chat.utils.ExecutorServiceUtils;
 import com.xujiayao.discord_mc_chat.utils.SkinUtils;
 import net.minecraft.ChatFormatting;
 import net.minecraft.advancements.DisplayInfo;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.SuggestionBox;
-import net.minecraft.commands.suggestions.SuggestionContext;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
@@ -53,26 +48,17 @@ import net.minecraft.server.players.ServerOpListEntry;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.gamerules.GameRules;
-import net.minecraft.world.phys.Vec2;
-import net.minecraft.world.phys.Vec3;
 
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
@@ -92,60 +78,24 @@ public final class MinecraftEventHandler {
 	private static final int MAX_SKIN_HASH_CACHE_ENTRIES = 512;
 	private static final Map<String, String> SKIN_HASH_CACHE = new ConcurrentHashMap<>();
 
-	// Callers are Netty event loop threads, so this bounded wait must stay short; on expiry the
-	// late server-thread result is discarded and no suggestions are returned.
-	private static final long AUTOCOMPLETE_TIMEOUT_MILLIS = 500L;
-
-	// 49 polls one interval apart span the same five-second window as the previous
-	// "for (int i = 0; i < 50; i++)" loop; one extra interval before the response is collected
-	// bounds the total wait at 5.1 seconds.
-	private static final long COMMAND_RESPONSE_POLL_INTERVAL_MILLIS = 100L;
-	private static final int COMMAND_RESPONSE_MAX_POLLS = 49;
-
 	private static volatile MinecraftServer serverInstance;
+	private static volatile ConsoleCommands console;
 	private static MinecraftServerInfo serverInfo;
 	private static MinecraftServer opsServerCache;
 	private static RegistryOps<JsonElement> opsCache;
 
-	// Capacity: a single reusable scheduler thread, shared by the console response timeouts.
-	// Invalidation: shut down once the Minecraft server has stopped; reset to null so a subsequent
-	// server start builds a fresh executor.
-	private static ScheduledExecutorService handlerScheduler;
-
 	private MinecraftEventHandler() {
 	}
 
-	/**
-	 * Returns the lazily created scheduler of this handler. Cancelled tasks leave the queue
-	 * immediately so a burst of console commands cannot pile up triggered tasks.
-	 */
-	private static synchronized ScheduledExecutorService handlerScheduler() {
-		if (handlerScheduler == null) {
-			ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(
-					1,
-					ExecutorServiceUtils.newThreadFactory("DMCC-Handler"));
-			executor.setRemoveOnCancelPolicy(true);
-			handlerScheduler = executor;
-		}
-		return handlerScheduler;
-	}
-
-	// Shuts down the DMCC executors owned by this handler so no DMCC thread outlives the server.
-	private static synchronized void shutdownExecutorHelpers() {
-		if (handlerScheduler != null) {
-			handlerScheduler.shutdownNow();
-			handlerScheduler = null;
-		}
-	}
-
 	public static void init() {
+		ConsoleCommands.register(() -> console);
 		EventManager.register(MinecraftEvents.ServerStarted.class, event -> {
 			serverInstance = event.minecraftServer();
+			console = new ConsoleCommands(serverInstance);
 
 			Map<String, String> placeholders = Map.of();
 			NetworkManager.sendPacketToServer(new MinecraftEventPacket(MinecraftEventPacket.MessageType.SERVER_STARTED, placeholders));
 
-			// Must run after the SERVER_STARTED packet above
 			serverInfo = new MinecraftServerInfo(serverInstance);
 			serverInfo.start();
 
@@ -154,6 +104,10 @@ public final class MinecraftEventHandler {
 		});
 
 		EventManager.register(MinecraftEvents.ServerStopping.class, _ -> {
+			if (console != null) {
+				console.close();
+				console = null;
+			}
 			if (serverInfo != null) {
 				serverInfo.close();
 				serverInfo = null;
@@ -164,14 +118,12 @@ public final class MinecraftEventHandler {
 
 		EventManager.register(MinecraftEvents.ServerStopped.class, _ -> {
 			ChatAttempt.clearNotices();
-			// Nothing is held in place once the server is gone
 			PlayerFreezeManager.clear();
-
-			// Blocks until shutdown is complete
 			DMCC.shutdown();
-
-			// No command can arrive anymore once the server is stopped
-			shutdownExecutorHelpers();
+			serverInstance = null;
+			opsServerCache = null;
+			opsCache = null;
+			SKIN_HASH_CACHE.clear();
 		});
 
 		EventManager.register(MinecraftEvents.PlayerJoin.class, event -> {
@@ -324,55 +276,6 @@ public final class MinecraftEventHandler {
 
 		EventManager.register(MinecraftEvents.ReloadResources.class, _ -> {
 			TranslationManager.init();
-		});
-
-		// ===== Core Events: Minecraft Command Execution Bridge =====
-
-		EventManager.register(CoreEvents.MinecraftCommandExecutionEvent.class, event -> {
-			if (serverInstance == null) {
-				event.sender().reply(I18nManager.getDmccTranslation("commands.console.server_not_ready"));
-				event.completionFuture().complete(null);
-				return;
-			}
-
-			// Discord visitors (-1) default to OP 0
-			int mcOp = Math.max(0, event.sender().getOpLevel());
-
-			DmccRconConsoleSource rconConsoleSource = new DmccRconConsoleSource(serverInstance);
-			CommandSourceStack source = buildCommandSource(serverInstance, rconConsoleSource, mcOp);
-
-			// Must be dispatched to the main server thread to avoid concurrent modification, and the
-			// completion future is only completed once all output has been sent to the sender.
-			serverInstance.execute(() -> {
-				try {
-					serverInstance.getCommands().performPrefixedCommand(source, event.commandLine());
-				} finally {
-					if (!rconConsoleSource.getCommandResponse().isEmpty()) {
-						event.sender().reply(rconConsoleSource.getCommandResponse());
-						event.completionFuture().complete(null);
-					} else {
-						// No output yet: the command may produce it later (network calls, database
-						// access, scheduled tasks)
-						awaitCommandResponse(rconConsoleSource, COMMAND_RESPONSE_MAX_POLLS, event);
-					}
-				}
-			});
-		});
-
-		EventManager.register(CoreEvents.MinecraftCommandAutoCompleteEvent.class, event -> {
-			if (serverInstance == null) return;
-
-			int mcOp = Math.max(0, event.opLevel());
-
-			String rawInput = event.input() == null ? "" : event.input();
-
-			// Brigadier parsing and completion read live dispatcher/source state, so they run on the
-			// server thread and are awaited for a short bounded time; on timeout or failure no
-			// suggestions are produced.
-			List<String> computed = computeSuggestionsWithTimeout(rawInput, mcOp);
-			if (!computed.isEmpty()) {
-				event.suggestions().addAll(computed);
-			}
 		});
 
 		// ===== Account Linking Response Events =====
@@ -662,219 +565,6 @@ public final class MinecraftEventHandler {
 				}
 			}
 		}
-	}
-
-	// The server is passed explicitly because auto-complete reaches this from the Minecraft
-	// server thread, where the static instance field must not be read off-thread.
-	private static CommandSourceStack buildCommandSource(MinecraftServer server, DmccRconConsoleSource rconConsoleSource, int mcOp) {
-		return new CommandSourceStack(
-				rconConsoleSource,
-				Vec3.atLowerCornerOf(server.getRespawnData().pos()),
-				Vec2.ZERO,
-				server.findRespawnDimension(),
-				LevelBasedPermissionSet.forLevel(PermissionLevel.byId(mcOp)),
-				Component.literal("DMCC"),
-				server
-		);
-	}
-
-	private static SuggestionContext buildSuggestionContext(MinecraftServer server, int mcOp) {
-		return new ConsoleSuggestionContext(buildCommandSource(server, new DmccRconConsoleSource(server), mcOp));
-	}
-
-	// Never blocks the server thread. Polling runs on a named single-thread scheduler and each
-	// round re-schedules itself, so the wait is bounded by
-	// COMMAND_RESPONSE_POLL_INTERVAL_MILLIS * (maxAttempts + 1) and the completion future is
-	// always completed exactly once. The countdown continues while output is empty and stops on
-	// the first round that observes output, which is still collected one interval later.
-	private static void awaitCommandResponse(DmccRconConsoleSource rconConsoleSource,
-	                                         int maxAttempts,
-	                                         CoreEvents.MinecraftCommandExecutionEvent event) {
-		if (maxAttempts <= 0 || !rconConsoleSource.getCommandResponse().isEmpty()) {
-			// Output already produced, or poll budget exhausted: wait one more interval before
-			// collecting so a late first line is still included.
-			handlerScheduler().schedule(
-					() -> {
-						event.sender().reply(rconConsoleSource.getCommandResponse());
-						event.completionFuture().complete(null);
-					},
-					COMMAND_RESPONSE_POLL_INTERVAL_MILLIS,
-					TimeUnit.MILLISECONDS);
-			return;
-		}
-
-		// Re-scheduling every round instead of looping keeps the executor free for other commands
-		handlerScheduler().schedule(
-				() -> awaitCommandResponse(rconConsoleSource, maxAttempts - 1, event),
-				COMMAND_RESPONSE_POLL_INTERVAL_MILLIS,
-				TimeUnit.MILLISECONDS);
-	}
-
-	private static List<String> getSuggestionsForInput(String input, SuggestionBox.Result parsed, SuggestionContext context) throws Exception {
-		Suggestions suggestions = parsed.computeSuggestions()
-				.get(3, TimeUnit.SECONDS);
-
-		boolean isRootToken = !input.contains(" ");
-		Set<String> allowedRoot = new LinkedHashSet<>();
-		for (CommandNode<SuggestionContext> child : parsed.parseResults().getContext().getRootNode().getChildren()) {
-			if (!child.getName().isEmpty() && child.canUse(context)) {
-				allowedRoot.add(child.getName());
-			}
-		}
-
-		List<String> result = new ArrayList<>();
-		Set<String> seen = new LinkedHashSet<>();
-		for (Suggestion suggestion : suggestions.getList()) {
-			if (isRootToken && !allowedRoot.contains(suggestion.getText())) {
-				continue;
-			}
-			String applied = suggestion.apply(input);
-			if (seen.add(applied)) {
-				result.add(applied);
-			}
-		}
-		return result;
-	}
-
-	// Caller runs on a Netty event loop thread, so the wait is bounded by
-	// AUTOCOMPLETE_TIMEOUT_MILLIS. On timeout or failure an empty list is returned and the late
-	// server-thread result (if any) is discarded.
-	private static List<String> computeSuggestionsWithTimeout(String rawInput, int mcOp) {
-		MinecraftServer server = serverInstance;
-		if (server == null) {
-			return List.of();
-		}
-
-		// Already on the server thread (e.g. a command source that completes its own input):
-		// compute directly, since submitting and then blocking would deadlock the server thread.
-		if (server.isSameThread()) {
-			try {
-				return computeSuggestions(server, rawInput, buildSuggestionContext(server, mcOp));
-			} catch (Exception ignored) {
-				return List.of();
-			}
-		}
-
-		CompletableFuture<List<String>> future = server.submit(() ->
-				computeSuggestions(server, rawInput, buildSuggestionContext(server, mcOp)));
-
-		try {
-			return future.get(AUTOCOMPLETE_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
-		} catch (TimeoutException ignored) {
-			// Bounded wait expired; the suggestion response is sent empty, as before on failure
-			future.cancel(true);
-			return List.of();
-		} catch (InterruptedException ie) {
-			Thread.currentThread().interrupt();
-			future.cancel(true);
-			return List.of();
-		} catch (ExecutionException ignored) {
-			// computeSuggestions already catches its own exceptions; kept for safety
-			return List.of();
-		}
-	}
-
-	private static List<String> computeSuggestions(MinecraftServer server, String rawInput, SuggestionContext context) {
-		try {
-			// One parse per distinct input string: the rawInput result is reused by the exact-path
-			// check and the "<input> " result by the self-candidate probe.
-			SuggestionsResult current = computeSuggestionsResult(server, rawInput, context);
-
-			if (!rawInput.isBlank() && !isExactPath(rawInput, current)) {
-				return current.suggestions();
-			}
-			if (rawInput.isBlank() || rawInput.endsWith(" ")) {
-				return current.suggestions();
-			}
-
-			SuggestionsResult next = computeSuggestionsResult(server, rawInput + " ", context);
-
-			// Priority:
-			// 1) self (only if self is a valid candidate)
-			// 2) suggestions for "<input> "
-			// 3) current suggestions
-			Set<String> added = new LinkedHashSet<>();
-			List<String> result = new ArrayList<>();
-
-			if (isSelfCandidate(server, rawInput, next.suggestions(), current, context)) {
-				added.add(rawInput);
-				result.add(rawInput);
-			}
-
-			for (String s : next.suggestions()) {
-				if (added.add(s)) {
-					result.add(s);
-				}
-			}
-
-			for (String s : current.suggestions()) {
-				if (added.add(s)) {
-					result.add(s);
-				}
-			}
-
-			return result;
-		} catch (Exception ignored) {
-			return List.of();
-		}
-	}
-
-	private static SuggestionsResult computeSuggestionsResult(MinecraftServer server, String input, SuggestionContext context) throws Exception {
-		SuggestionBox.Result parsed = server.getCommands().suggestionBox().parse(input, context);
-		List<String> suggestions = getSuggestionsForInput(input, parsed, context);
-
-		boolean isRootToken = !input.contains(" ");
-		boolean exactPath = !isRootToken || isRootCommandToken(input, parsed, context);
-
-		return new SuggestionsResult(suggestions, exactPath, isRootToken);
-	}
-
-	// Equivalent to the previous parse-based check, which required the parse context range to
-	// reach the end of the input, an empty exception map and at least one consumed node: a
-	// non-root input addresses an exact path only when it does not end in a trailing partial
-	// token, and for a single token only when that token is empty or exactly a usable root
-	// command name (the dispatcher skips a leading "/").
-	private static boolean isExactPath(String input, SuggestionsResult current) {
-		if (current.isRootToken()) {
-			return current.exactPath();
-		}
-		return !input.endsWith(" ");
-	}
-
-	private static boolean isSelfCandidate(MinecraftServer server,
-	                                       String rawInput,
-	                                       List<String> nextResult,
-	                                       SuggestionsResult current,
-	                                       SuggestionContext context) {
-		// Fast path: already present in computed suggestions.
-		if (nextResult.contains(rawInput) || current.suggestions().contains(rawInput)) {
-			return true;
-		}
-
-		// Backspace test: input-1 suggesting rawInput makes rawInput a valid candidate. This re-parse
-		// matches the previous implementation; it only runs on this rare path, so the common case
-		// stays at two parses instead of three.
-		if (rawInput.length() <= 1) {
-			return false;
-		}
-
-		try {
-			SuggestionsResult backspaced = computeSuggestionsResult(server,
-					rawInput.substring(0, rawInput.length() - 1), context);
-			return backspaced.suggestions().contains(rawInput);
-		} catch (Exception ignored) {
-			return false;
-		}
-	}
-
-	private static boolean isRootCommandToken(String input, SuggestionBox.Result parsed, SuggestionContext context) {
-		CommandNode<SuggestionContext> node = parsed.parseResults().getContext().getRootNode().getChild(input);
-		return !input.isEmpty() && node != null && node.canUse(context);
-	}
-
-	// The visible suggestions plus the flags needed to decide whether the input addresses a
-	// command path exactly and whether it is a single token.
-	private record SuggestionsResult(List<String> suggestions, boolean exactPath, boolean isRootToken) {
 	}
 
 	private static Component buildNotLinkedMessage(String code) {

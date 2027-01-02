@@ -1,4 +1,4 @@
-package com.xujiayao.discord_mc_chat.minecraft.events;
+package com.xujiayao.discord_mc_chat.minecraft.commands;
 
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.Suggestions;
@@ -27,8 +27,7 @@ import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
- * A {@link SuggestionContext} for a {@link CommandSourceStack} with no player behind it, mirroring vanilla's
- * {@code ServerPlayerSuggestionContext}, the only one the server provides.
+ * Supplies registry and world context for a remote console with no attached player.
  *
  * @author Xujiayao
  */
