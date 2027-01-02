@@ -37,6 +37,7 @@ import com.xujiayao.discord_mc_chat.update.UpdateCheckManager;
 import com.xujiayao.discord_mc_chat.utils.CryptUtils;
 import com.xujiayao.discord_mc_chat.utils.ExecutorServiceUtils;
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.handler.timeout.IdleState;
@@ -55,6 +56,8 @@ import java.util.regex.Pattern;
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
 
 /**
+ * Authenticates one game-server connection and dispatches its inbound packets.
+ *
  * @author Xujiayao
  */
 final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
@@ -116,17 +119,11 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 
 	@Override
 	public void channelInactive(ChannelHandlerContext ctx) {
-		boolean announceConsoleForwardingStop = authenticated
-				&& clientName != null
-				&& isConsoleForwardingEnabledForClient(clientName);
-
-		if (clientName != null) {
-			LOGGER.warn(I18nManager.getDmccTranslation("server.network.client_disconnected_normal", clientName));
-		}
-		if (announceConsoleForwardingStop) {
+		if (!NetworkManager.removeClientChannel(ctx.channel())) return;
+		LOGGER.warn(I18nManager.getDmccTranslation("server.network.client_disconnected_normal", clientName));
+		if (isConsoleForwardingEnabledForClient(clientName)) {
 			DiscordManager.sendConsoleForwardingStatusMessage(clientName, false);
 		}
-		NetworkManager.removeClientChannel(ctx.channel());
 		BotPresenceManager.update();
 	}
 
@@ -312,18 +309,22 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 
 					if (correctHash.equals(p.hash)) {
 						chatRoute = PlayerChatRoute.configured(clientName);
-						this.authenticated = true;
-
-						LOGGER.info(I18nManager.getDmccTranslation("server.network.auth_success", clientName));
 						boolean consoleForwardingEnabled = isConsoleForwardingEnabledForClient(clientName);
-						ctx.writeAndFlush(new LoginSuccessPacket(
+						var login = new LoginSuccessPacket(
 								ConfigManager.getString("language"),
 								chatRoute.key(), chatRoute.publish(), chatRoute.sourceAlerts(), chatRoute.personalFilters(), RenderProfiles.current(),
 								consoleForwardingEnabled,
 								ConfigManager.getBoolean("account_linking.require_linking.enable", false),
 								ConfigManager.getString("account_linking.require_linking.unlinked_player_action", "none")
-						));
-						NetworkManager.addClientChannel(ctx.channel(), clientName);
+						);
+						// Another connection may have claimed this name during the challenge round trip.
+						if (!NetworkManager.addClientChannel(ctx.channel(), clientName)) {
+							reject(ctx, clientName, "server.network.disconnect_reasons.duplicate_name", clientName);
+							return;
+						}
+						this.authenticated = true;
+						ctx.writeAndFlush(login).addListener(ChannelFutureListener.CLOSE_ON_FAILURE);
+						LOGGER.info(I18nManager.getDmccTranslation("server.network.auth_success", clientName));
 						if (consoleForwardingEnabled) {
 							DiscordManager.sendConsoleForwardingStatusMessage(clientName, true);
 						}

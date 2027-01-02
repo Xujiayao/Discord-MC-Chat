@@ -23,15 +23,18 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 /**
+ * Routes packets between the hub and its named game-server connections.
+ *
  * @author Xujiayao
  */
 public final class NetworkManager {
 
 	private static final AtomicReference<ClientDMCC> clientInstance = new AtomicReference<>();
 
-	// Server-side: Manage connected client channels
-	private static final Map<Channel, String> clientChannels = new ConcurrentHashMap<>();
-	private static final Map<String, Long> clientConnectedAt = new ConcurrentHashMap<>();
+	/** The channel and its connection age share the same registration lifetime. */
+	private record Connection(Channel channel, long connectedAtNanos) {}
+
+	private static final Map<String, Connection> clients = new ConcurrentHashMap<>();
 
 	private static final AtomicReference<Supplier<CommandPackets.Info.ResponsePacket>> infoSupplier = new AtomicReference<>();
 
@@ -54,8 +57,7 @@ public final class NetworkManager {
 
 	public static void clear() {
 		clientInstance.set(null);
-		clientChannels.clear();
-		clientConnectedAt.clear();
+		clients.clear();
 		// Wake in-flight snapshot requests so a shutdown does not make them sit out their remaining timeout
 		dropAwaitingClients(infoRequests);
 		dropAwaitingClients(executeAutoCompleteRequests);
@@ -84,11 +86,8 @@ public final class NetworkManager {
 	 * @param clientName The name of the target client
 	 */
 	public static void sendPacketToClient(Packet packet, String clientName) {
-		clientChannels.forEach((channel, name) -> {
-			if (clientName.equals(name)) {
-				channel.writeAndFlush(packet);
-			}
-		});
+		Connection client = clients.get(clientName);
+		if (client != null) client.channel().writeAndFlush(packet);
 	}
 
 	/**
@@ -97,7 +96,7 @@ public final class NetworkManager {
 	 * @param packet The packet to send
 	 */
 	public static void broadcastToClients(Packet packet) {
-		clientChannels.forEach((channel, _) -> channel.writeAndFlush(packet));
+		clients.forEach((_, client) -> client.channel().writeAndFlush(packet));
 	}
 
 	/**
@@ -108,45 +107,50 @@ public final class NetworkManager {
 	 * @param excludedClientName The client name to exclude
 	 */
 	public static void broadcastToClientsExcept(Packet packet, String excludedClientName) {
-		clientChannels.forEach((channel, name) -> {
+		clients.forEach((name, client) -> {
 			if (!name.equals(excludedClientName)) {
-				channel.writeAndFlush(packet);
+				client.channel().writeAndFlush(packet);
 			}
 		});
 	}
 
 	/** Capture the actual live connections before asynchronous processing, not just reusable server names. */
 	public static List<Channel> chatDestinations(String source) {
-		return clientChannels.entrySet().stream().filter(entry -> !entry.getValue().equals(source))
-				.map(Map.Entry::getKey).filter(Channel::isActive).toList();
+		return clients.entrySet().stream().filter(entry -> !entry.getKey().equals(source))
+				.map(entry -> entry.getValue().channel()).filter(Channel::isActive).toList();
 	}
 
-	public static void addClientChannel(Channel channel, String name) {
-		clientChannels.put(channel, name);
-		clientConnectedAt.put(name, System.currentTimeMillis());
+	public static boolean addClientChannel(Channel channel, String name) {
+		return channel.isActive() && clients.putIfAbsent(name, new Connection(channel, System.nanoTime())) == null;
 	}
 
-	public static void removeClientChannel(Channel channel) {
-		String name = clientChannels.remove(channel);
-		if (name == null) {
-			return;
+	private static String clientName(Channel channel) {
+		for (var entry : clients.entrySet()) {
+			if (entry.getValue().channel() == channel) return entry.getKey();
 		}
+		return null;
+	}
 
-		clientConnectedAt.remove(name);
+	public static boolean removeClientChannel(Channel channel) {
+		String name = clientName(channel);
+		if (name == null) return false;
+		Connection client = clients.get(name);
+		if (client == null || client.channel() != channel || !clients.remove(name, client)) return false;
 
 		// A disconnected client can never answer an in-flight snapshot request, so forget it and wake the
 		// waiters up instead of letting them wait for the timeout
 		forgetAwaitingClient(infoRequests, name);
 		forgetAwaitingClient(executeAutoCompleteRequests, name);
 		forgetAwaitingClient(consoleAutoCompleteRequests, name);
+		return true;
 	}
 
 	public static List<String> getConnectedClientNames() {
-		return new ArrayList<>(clientChannels.values());
+		return new ArrayList<>(clients.keySet());
 	}
 
 	public static boolean isClientConnected(String clientName) {
-		return clientChannels.containsValue(clientName);
+		return clients.containsKey(clientName);
 	}
 
 	/**
@@ -156,12 +160,8 @@ public final class NetworkManager {
 	 * @return The connection age in seconds, or Long.MAX_VALUE if the client is unknown.
 	 */
 	public static long getClientConnectionAgeSeconds(String clientName) {
-		Long connectedAtMillis = clientConnectedAt.get(clientName);
-		if (connectedAtMillis == null) {
-			return Long.MAX_VALUE;
-		}
-
-		return TimeUnit.MILLISECONDS.toSeconds(Math.max(0L, System.currentTimeMillis() - connectedAtMillis));
+		Connection connection = clients.get(clientName);
+		return connection == null ? Long.MAX_VALUE : TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - connection.connectedAtNanos());
 	}
 
 	public static String getRemoteAddress(Channel channel) {
@@ -189,7 +189,7 @@ public final class NetworkManager {
 	 */
 	private static <T> SnapshotRequest<T> beginSnapshotRequest(Set<SnapshotRequest<T>> requests) {
 		SnapshotRequest<T> request = new SnapshotRequest<>();
-		request.awaitingClients.addAll(clientChannels.values());
+		request.awaitingClients.addAll(clients.keySet());
 		requests.add(request);
 		return request;
 	}
@@ -266,7 +266,7 @@ public final class NetworkManager {
 	public record ClientInfo(CommandPackets.Info.ResponsePacket packet, BuildInfo build) {}
 
 	public static void cacheInfoResponse(Channel channel, BuildInfo build, CommandPackets.Info.ResponsePacket packet) {
-		String name = clientChannels.get(channel);
+		String name = clientName(channel);
 		if (name == null || !channel.isActive() || packet == null) return;
 		packet.serverName = name;
 		deliverSnapshotResponse(infoRequests, name, new ClientInfo(packet, build));
