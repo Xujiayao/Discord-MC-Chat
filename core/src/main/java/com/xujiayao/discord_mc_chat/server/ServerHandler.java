@@ -271,9 +271,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 							return;
 						}
 					} else {
-						// Resolve the config entry once: the whitelist check and the Minecraft version check both
-						// need it, and every lookup walks the whole multi_server.servers array.
-						JsonNode serverConfig = findServerConfig(p.serverName);
+						var serverConfig = ConfigManager.servers().find(p.serverName);
 						if (serverConfig == null) {
 							reject(ctx, p.serverName, "server.network.disconnect_reasons.not_whitelisted", p.serverName);
 							return;
@@ -289,7 +287,7 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 							return;
 						}
 
-						String expectedMinecraftVersion = serverConfig.path("minecraft_version").asString();
+						String expectedMinecraftVersion = serverConfig.minecraftVersion();
 						if (!expectedMinecraftVersion.equals(p.minecraftVersion)) {
 							reject(ctx, p.serverName, "server.network.disconnect_reasons.version_mismatch", "Minecraft", p.minecraftVersion, expectedMinecraftVersion);
 							return;
@@ -380,18 +378,6 @@ final class ServerHandler extends SimpleChannelInboundHandler<Packet> {
 	 */
 	private void logUnexpectedPacket(Packet packet) {
 		LOGGER.warn(I18nManager.getDmccTranslation("server.network.unexpected_packet", clientName, packet == null ? "null" : packet.getClass().getSimpleName()));
-	}
-
-	private JsonNode findServerConfig(String serverName) {
-		JsonNode serversNode = ConfigManager.getConfigNode("multi_server.servers");
-		if (serversNode.isArray()) {
-			for (JsonNode node : serversNode) {
-				if (serverName.equals(node.path("name").asString())) {
-					return node;
-				}
-			}
-		}
-		return null;
 	}
 
 	private void handleMinecraftUserMessage(MinecraftEventPacket packet,

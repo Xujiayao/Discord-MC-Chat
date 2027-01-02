@@ -259,11 +259,7 @@ public final class UpdateCheckManager {
 
 	private static String resolveCurrentMinecraftVersion() {
 		if ("standalone".equals(ModeManager.getMode())) {
-			JsonNode servers = ConfigManager.getConfigNode("multi_server.servers");
-			if (servers != null && servers.isArray() && !servers.isEmpty()) {
-				return servers.get(0).path("minecraft_version").asString("");
-			}
-			return "";
+			return ConfigManager.servers().firstMinecraftVersion();
 		}
 
 		return EnvironmentUtils.getMinecraftVersion();

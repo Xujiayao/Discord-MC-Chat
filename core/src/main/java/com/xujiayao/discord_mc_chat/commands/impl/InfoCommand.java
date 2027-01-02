@@ -13,7 +13,6 @@ import com.xujiayao.discord_mc_chat.network.NetworkManager.ClientInfo;
 import com.xujiayao.discord_mc_chat.network.packets.CommandPackets.Info.ResponsePacket;
 import com.xujiayao.discord_mc_chat.server.discord.DiscordManager;
 import com.xujiayao.discord_mc_chat.server.discord.DiscordManager.DiscordStatusInfo;
-import tools.jackson.databind.JsonNode;
 
 import java.lang.management.ManagementFactory;
 import java.util.Map;
@@ -137,11 +136,7 @@ public final class InfoCommand implements Command {
 	}
 
 	private static int getConfiguredClientCount() {
-		JsonNode serversNode = ConfigManager.getConfigNode("multi_server.servers");
-		if (serversNode != null && serversNode.isArray()) {
-			return serversNode.size();
-		}
-		return 0;
+		return ConfigManager.servers().names().size();
 	}
 
 	private static long[] splitSeconds(long totalSeconds) {

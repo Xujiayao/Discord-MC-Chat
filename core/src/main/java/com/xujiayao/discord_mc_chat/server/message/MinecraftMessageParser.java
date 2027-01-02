@@ -620,19 +620,8 @@ public final class MinecraftMessageParser {
 	}
 
 	private static String getServerColor(String serverName) {
-		if (!"standalone".equals(ConfigManager.getString("mode", ""))) {
-			return "white";
-		}
-		JsonNode servers = ConfigManager.getConfigNode("multi_server.servers");
-		if (servers.isArray()) {
-			for (JsonNode node : servers) {
-				if (serverName.equals(node.path("name").asString())) {
-					String color = node.path("color").asString("white");
-					return color == null || color.isBlank() ? "white" : color;
-				}
-			}
-		}
-		return "white";
+		var server = ConfigManager.servers().find(serverName);
+		return server == null ? "white" : server.color();
 	}
 
 	private static void putMentionAlias(Map<String, MentionTarget> allMap,

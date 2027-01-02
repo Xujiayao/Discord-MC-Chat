@@ -16,8 +16,7 @@ record PlayerChatRoute(String key, String discordId, boolean relay, boolean sour
 				&& ConfigManager.getBoolean("broadcasts.minecraft_to_minecraft.player.chat", false);
 		List<String> destinations = new ArrayList<>();
 		if (relay) {
-			for (var item : ConfigManager.getConfigNode("multi_server.servers")) {
-				String name = item.path("name").asString("");
+			for (String name : ConfigManager.servers().names()) {
 				if (!source.equals(name)) destinations.add(name);
 			}
 		}

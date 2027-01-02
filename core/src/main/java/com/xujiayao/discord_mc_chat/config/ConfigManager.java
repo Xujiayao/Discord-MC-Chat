@@ -31,8 +31,17 @@ public final class ConfigManager {
 	// Path segments remain valid across reloads; values always come from the current tree.
 	private static final Map<String, String[]> PATH_PARTS_CACHE = new ConcurrentHashMap<>();
 
-	// Publish a complete tree after each successful load.
-	private static volatile JsonNode config;
+	/** Keeps the server index and its source tree in the same reload generation. */
+	private record Snapshot(JsonNode root, ServerDirectory servers) {}
+	private static volatile Snapshot config = snapshot(YAML_MAPPER.missingNode());
+
+	private static Snapshot snapshot(JsonNode root) {
+		return new Snapshot(root, new ServerDirectory(root));
+	}
+
+	public static ServerDirectory servers() {
+		return config.servers();
+	}
 
 	private ConfigManager() {
 	}
@@ -94,7 +103,7 @@ public final class ConfigManager {
 				return false;
 			}
 
-			ConfigManager.config = userConfig;
+			config = snapshot(userConfig);
 			return true;
 		} catch (IOException e) {
 			LOGGER.error(I18nManager.getDmccTranslation("utils.config.config.load_failed"), e);
@@ -103,14 +112,11 @@ public final class ConfigManager {
 	}
 
 	public static JsonNode getConfigNode(String path) {
-		JsonNode node = config;
-		if (node == null) {
-			// The shutdown hook can run before the first successful load.
-			return YAML_MAPPER.missingNode();
-		}
+		JsonNode node = config.root();
+		if (node.isMissingNode()) return node;
 
 		for (String part : pathParts(path)) {
-			if (node == null || node.isMissingNode() || node.isNull()) {
+			if (node.isMissingNode() || node.isNull()) {
 				LOGGER.warn(I18nManager.getDmccTranslation("utils.config.config.path_not_found", path));
 				return node;
 			}
@@ -138,7 +144,7 @@ public final class ConfigManager {
 	public static <T> T getValue(String path, Function<JsonNode, T> converter) {
 		JsonNode node = getConfigNode(path);
 
-		if (node == null || node.isMissingNode() || node.isNull()) {
+		if (node.isMissingNode() || node.isNull()) {
 			return null;
 		}
 
@@ -163,7 +169,7 @@ public final class ConfigManager {
 		return value == null ? defaultValue : value;
 	}
 
-	public static Double getDouble(String path, double defaultValue) {
+	public static double getDouble(String path, double defaultValue) {
 		Double value = getValue(path, JsonNode::asDouble);
 		return value == null ? defaultValue : value;
 	}

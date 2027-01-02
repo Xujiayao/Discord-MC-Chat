@@ -18,7 +18,6 @@ import com.xujiayao.discord_mc_chat.config.I18nManager;
 import com.xujiayao.discord_mc_chat.config.ModeManager;
 import com.xujiayao.discord_mc_chat.network.NetworkManager;
 import com.xujiayao.discord_mc_chat.utils.ExecutorServiceUtils;
-import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -183,7 +182,7 @@ public final class CommandManager {
 			return new ResolvedTarget(allConnected, I18nManager.getDmccTranslation(i18nPrefix + ".all_online_clients"));
 		}
 
-		if (!isValidTarget(target)) {
+		if (ConfigManager.servers().find(target) == null) {
 			sender.reply(I18nManager.getDmccTranslation(i18nPrefix + ".invalid_target", target, allConnected));
 			return null;
 		}
@@ -194,24 +193,6 @@ public final class CommandManager {
 		}
 
 		return new ResolvedTarget(List.of(target), target);
-	}
-
-	/**
-	 * Checks whether the given name matches a client configured in {@code multi_server.servers}.
-	 *
-	 * @param target The client name to look up.
-	 * @return true when the name is configured, false otherwise.
-	 */
-	private static boolean isValidTarget(String target) {
-		JsonNode serversNode = ConfigManager.getConfigNode("multi_server.servers");
-		if (serversNode.isArray()) {
-			for (JsonNode node : serversNode) {
-				if (target.equals(node.path("name").asString())) {
-					return true;
-				}
-			}
-		}
-		return false;
 	}
 
 	/**

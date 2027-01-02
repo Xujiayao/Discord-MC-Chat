@@ -1142,18 +1142,8 @@ public final class DiscordManager {
 	}
 
 	private static String getClientAvatarUrl(String clientName) {
-		// multi_server.servers only exists in standalone mode. Reading it in single_server mode would log a
-		// spurious "Configuration path not found" warning for every console-originated message.
-		if ("standalone".equals(ModeManager.getMode())) {
-			for (JsonNode node : ConfigManager.getConfigNode("multi_server.servers")) {
-				String avatarUrl = node.path("avatar_url").asString();
-				if (clientName.equals(node.path("name").asString()) && !avatarUrl.isBlank()) {
-					return avatarUrl;
-				}
-			}
-		}
-
-		return jda.getSelfUser().getEffectiveAvatarUrl();
+		var server = ConfigManager.servers().find(clientName);
+		return server != null && !server.avatarUrl().isBlank() ? server.avatarUrl() : jda.getSelfUser().getEffectiveAvatarUrl();
 	}
 
 	public static void sendExecuteResultViaWebhook(String channelIdentifier, String clientName, String message) {
