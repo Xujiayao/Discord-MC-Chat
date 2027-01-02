@@ -99,11 +99,11 @@ public final class MinecraftEventHandler {
 			serverInfo = new MinecraftServerInfo(serverInstance);
 			serverInfo.start();
 
-			TranslationManager.setServer(event.minecraftServer());
-			TranslationManager.init();
+			TranslationManager.start(serverInstance);
 		});
 
 		EventManager.register(MinecraftEvents.ServerStopping.class, _ -> {
+			TranslationManager.stop();
 			if (console != null) {
 				console.close();
 				console = null;
@@ -258,9 +258,7 @@ public final class MinecraftEventHandler {
 			MinecraftCommands.register(event.dispatcher());
 		});
 
-		EventManager.register(MinecraftEvents.ReloadResources.class, _ -> {
-			TranslationManager.init();
-		});
+		EventManager.register(MinecraftEvents.ReloadResources.class, _ -> TranslationManager.reload());
 
 		// ===== OP Level Sync =====
 

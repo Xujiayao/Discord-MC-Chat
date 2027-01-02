@@ -11,17 +11,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import java.util.concurrent.CompletableFuture;
 
 /**
+ * Signals completion of a dedicated server resource reload.
+ *
  * @author Xujiayao
  */
 @Mixin(ReloadableServerResources.class)
 final class MixinReloadableServerResources {
 
-	// The event is posted when the future returned by loadResources completes, instead of inside the
-	// synthetic "lambda$loadResources$N" method doing the same thing. NeoForge recompiles the patched
-	// Minecraft sources, which renumbers those lambdas, so their names are not stable across loaders.
+	// NeoForge recompilation changes synthetic lambda numbers; observe the named method's future.
 	@Inject(method = "loadResources", at = @At("RETURN"))
 	private static void loadResources(CallbackInfoReturnable<CompletableFuture<ReloadableServerResources>> cir) {
-		// ReloadResources Event
 		cir.getReturnValue().whenComplete((resources, throwable) -> EventManager.post(new MinecraftEvents.ReloadResources()));
 	}
 }
