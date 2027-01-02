@@ -9,6 +9,7 @@ import com.xujiayao.discord_mc_chat.utils.ExecutorServiceUtils;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.channel.concrete.TextChannel;
 import net.dv8tion.jda.api.entities.channel.concrete.VoiceChannel;
+import net.dv8tion.jda.api.requests.RestAction;
 import tools.jackson.databind.JsonNode;
 
 import java.time.Instant;
@@ -17,6 +18,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import static com.xujiayao.discord_mc_chat.Constants.LOGGER;
@@ -99,7 +101,7 @@ public final class ChannelUpdateManager {
 		}
 
 		try {
-			doUpdateChannelsSync(buildOfflineContext());
+			updateChannels(emptyContext(Instant.now().getEpochSecond()), UpdatePolicy.SHUTDOWN);
 		} catch (Exception e) {
 			LOGGER.warn(I18nManager.getDmccTranslation("discord.manager.channel_update_failed", e.getMessage()));
 		}
@@ -111,23 +113,17 @@ public final class ChannelUpdateManager {
 		}
 
 		ChannelUpdateContext context = collectContext();
-		boolean dropWhenRateLimited = "single_server".equals(ModeManager.getMode()) && context.onlineServerCount() > 0;
-		updateTextChannelTopicsAsync(context, dropWhenRateLimited);
-		updateVoiceChannelNamesAsync(context, dropWhenRateLimited);
+		var policy = "single_server".equals(ModeManager.getMode()) && context.onlineServerCount() > 0
+				? UpdatePolicy.BEST_EFFORT : UpdatePolicy.QUEUED;
+		updateChannels(context, policy);
 	}
 
-	private static void doUpdateChannelsSync(ChannelUpdateContext context) {
-		if (isJdaUnavailable(DiscordManager.getJda())) {
-			return;
+	private static void updateChannels(ChannelUpdateContext context, UpdatePolicy policy) {
+		updateTextChannelTopics(context, policy);
+		if (ConfigManager.getBoolean("channel_updating.voice_channel_updating.enable", false)) {
+			updateVoiceChannelName("server_status_channel_id", buildServerStatusChannelName(context), policy);
+			updateVoiceChannelName("player_count_channel_id", buildPlayerCountChannelName(context), policy);
 		}
-
-		updateTextChannelTopicsSync(context);
-		updateVoiceChannelNamesSync(context);
-	}
-
-	private static ChannelUpdateContext buildOfflineContext() {
-		long nowEpochSeconds = Instant.now().getEpochSecond();
-		return emptyContext(nowEpochSeconds);
 	}
 
 	private static ChannelUpdateContext collectContext() {
@@ -143,8 +139,7 @@ public final class ChannelUpdateManager {
 			return emptyContext(nowEpochSeconds);
 		}
 
-		// One pass over the packets instead of one stream per aggregate; the sums and the maximum are
-		// exactly the values the previous mapToInt/mapToLong pipelines produced.
+		// Sum player counts across servers and use the earliest startup time.
 		int onlinePlayerCount = 0;
 		int maxPlayerCount = 0;
 		int playersEverJoined = 0;
@@ -173,15 +168,7 @@ public final class ChannelUpdateManager {
 		);
 	}
 
-	private static void updateTextChannelTopicsAsync(ChannelUpdateContext context, boolean dropWhenRateLimited) {
-		updateTextChannelTopics(context, dropWhenRateLimited, false);
-	}
-
-	private static void updateTextChannelTopicsSync(ChannelUpdateContext context) {
-		updateTextChannelTopics(context, false, true);
-	}
-
-	private static void updateTextChannelTopics(ChannelUpdateContext context, boolean dropWhenRateLimited, boolean synchronous) {
+	private static void updateTextChannelTopics(ChannelUpdateContext context, UpdatePolicy policy) {
 		if (!ConfigManager.getBoolean("channel_updating.channel_topic_updating.enable", false)) {
 			return;
 		}
@@ -209,99 +196,19 @@ public final class ChannelUpdateManager {
 				continue;
 			}
 
-			updateTextChannelTopic(channel, topic, dropWhenRateLimited, synchronous);
+			if (policy == UpdatePolicy.SHUTDOWN && topic.equals(channel.getTopic())) continue;
+			applyUpdate(policy, () -> channel.getManager().setTopic(topic));
 		}
 	}
 
-	private static void updateVoiceChannelNamesAsync(ChannelUpdateContext context, boolean dropWhenRateLimited) {
-		updateVoiceChannelNames(context, dropWhenRateLimited, false);
-	}
-
-	private static void updateVoiceChannelNamesSync(ChannelUpdateContext context) {
-		updateVoiceChannelNames(context, false, true);
-	}
-
-	private static void updateVoiceChannelNames(ChannelUpdateContext context, boolean dropWhenRateLimited, boolean synchronous) {
-		if (!ConfigManager.getBoolean("channel_updating.voice_channel_updating.enable", false)) {
-			return;
-		}
-
-		String serverStatusChannelId = ConfigManager.getString("channel_updating.voice_channel_updating.server_status_channel_id", "");
-		if (serverStatusChannelId == null || serverStatusChannelId.isBlank()) {
-			LOGGER.error(I18nManager.getDmccTranslation("discord.manager.channel_identifier_missing", "channel_updating.voice_channel_updating.server_status_channel_id"));
-		} else {
-			updateVoiceChannelName(
-					serverStatusChannelId,
-					buildServerStatusChannelName(context),
-					dropWhenRateLimited,
-					synchronous,
-					"channel_updating.voice_channel_updating.server_status_channel_id"
-			);
-		}
-
-		String playerCountChannelId = ConfigManager.getString("channel_updating.voice_channel_updating.player_count_channel_id", "");
-		if (playerCountChannelId == null || playerCountChannelId.isBlank()) {
-			LOGGER.error(I18nManager.getDmccTranslation("discord.manager.channel_identifier_missing", "channel_updating.voice_channel_updating.player_count_channel_id"));
-		} else {
-			updateVoiceChannelName(
-					playerCountChannelId,
-					buildPlayerCountChannelName(context),
-					dropWhenRateLimited,
-					synchronous,
-					"channel_updating.voice_channel_updating.player_count_channel_id"
-			);
-		}
-	}
-
-	private static void updateTextChannelTopic(TextChannel channel, String topic, boolean dropWhenRateLimited, boolean synchronous) {
-		if (channel == null || topic == null || topic.isBlank()) {
-			return;
-		}
-
-		try {
-			if (synchronous) {
-				// Skip the REST call when the topic already shows this value: channels only allow a couple of
-				// name/topic edits per ten minutes, and a shutdown must not wait for that bucket.
-				if (topic.equals(channel.getTopic())) {
-					return;
-				}
-
-				channel.getManager().setTopic(topic).timeout(SHUTDOWN_UPDATE_TIMEOUT_SECONDS, TimeUnit.SECONDS).complete();
-				return;
-			}
-
-			if (dropWhenRateLimited) {
-				channel.getManager()
-						.setTopic(topic)
-						.timeout(ONLINE_ASYNC_UPDATE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-						.queue(
-								_ -> {
-								},
-								_ -> {
-								}
-						);
-			} else {
-				channel.getManager()
-						.setTopic(topic)
-						.queue(
-								_ -> {
-								},
-								e -> LOGGER.warn(I18nManager.getDmccTranslation("discord.manager.channel_update_failed", e.getMessage()))
-						);
-			}
-		} catch (Exception e) {
-			LOGGER.warn(I18nManager.getDmccTranslation("discord.manager.channel_update_failed", e.getMessage()));
-		}
-	}
-
-	private static void updateVoiceChannelName(String channelId, String name, boolean dropWhenRateLimited, boolean synchronous, String configPath) {
-		if (channelId == null || channelId.isBlank()) {
+	private static void updateVoiceChannelName(String key, String name, UpdatePolicy policy) {
+		String configPath = "channel_updating.voice_channel_updating." + key;
+		String channelId = ConfigManager.getString(configPath, "");
+		if (channelId.isBlank()) {
 			LOGGER.error(I18nManager.getDmccTranslation("discord.manager.channel_identifier_missing", configPath));
 			return;
 		}
-		if (name == null || name.isBlank()) {
-			return;
-		}
+		if (name.isBlank()) return;
 
 		String normalizedChannelId = channelId.trim();
 		for (int i = 0; i < normalizedChannelId.length(); i++) {
@@ -322,40 +229,28 @@ public final class ChannelUpdateManager {
 			return;
 		}
 
+		if (policy == UpdatePolicy.SHUTDOWN && name.equals(channel.getName())) return;
+		applyUpdate(policy, () -> channel.getManager().setName(name));
+	}
+
+	/** Online single-server edits may expire; shutdown waits for the final offline update. */
+	private enum UpdatePolicy { QUEUED, BEST_EFFORT, SHUTDOWN }
+
+	private static void applyUpdate(UpdatePolicy policy, Supplier<RestAction<Void>> edit) {
 		try {
-			if (synchronous) {
-				// Skip the REST call when the name already shows this value: channels only allow a couple of
-				// name/topic edits per ten minutes, and a shutdown must not wait for that bucket.
-				if (name.equals(channel.getName())) {
-					return;
-				}
-
-				channel.getManager().setName(name).timeout(SHUTDOWN_UPDATE_TIMEOUT_SECONDS, TimeUnit.SECONDS).complete();
-				return;
+			RestAction<Void> action = edit.get();
+			switch (policy) {
+				case SHUTDOWN -> action.timeout(SHUTDOWN_UPDATE_TIMEOUT_SECONDS, TimeUnit.SECONDS).complete();
+				case BEST_EFFORT -> action.timeout(ONLINE_ASYNC_UPDATE_TIMEOUT_SECONDS, TimeUnit.SECONDS).queue(null, _ -> {});
+				case QUEUED -> action.queue(null, ChannelUpdateManager::logUpdateFailure);
 			}
-
-			if (dropWhenRateLimited) {
-				channel.getManager()
-						.setName(name)
-						.timeout(ONLINE_ASYNC_UPDATE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-						.queue(
-								_ -> {
-								},
-								_ -> {
-								}
-						);
-			} else {
-				channel.getManager()
-						.setName(name)
-						.queue(
-								_ -> {
-								},
-								e -> LOGGER.warn(I18nManager.getDmccTranslation("discord.manager.channel_update_failed", e.getMessage()))
-						);
-			}
-		} catch (Exception e) {
-			LOGGER.warn(I18nManager.getDmccTranslation("discord.manager.channel_update_failed", e.getMessage()));
+		} catch (RuntimeException e) {
+			logUpdateFailure(e);
 		}
+	}
+
+	private static void logUpdateFailure(Throwable error) {
+		LOGGER.warn(I18nManager.getDmccTranslation("discord.manager.channel_update_failed", error.getMessage()));
 	}
 
 	private static TextChannel resolveTextChannel(String identifier, String configPath) {
@@ -432,10 +327,7 @@ public final class ChannelUpdateManager {
 	}
 
 	private static boolean isAllUpdateDisabled() {
-		// The default overloads are used on purpose: the configuration may not be loaded at all (for example
-		// when initialization aborted on an invalid config.yml) while the shutdown hook still runs, and the
-		// nullable overloads would throw a NullPointerException on unboxing. A missing key means "disabled",
-		// which is the safe answer — there is nothing to update when the configuration is unusable.
+		// Shutdown may run after configuration validation failed.
 		return !ConfigManager.getBoolean("channel_updating.channel_topic_updating.enable", false)
 				&& !ConfigManager.getBoolean("channel_updating.voice_channel_updating.enable", false);
 	}
@@ -465,6 +357,7 @@ public final class ChannelUpdateManager {
 		}
 	}
 
+	/** Server totals and timestamps captured for a single update. */
 	private record ChannelUpdateContext(
 			long lastUpdateTime,
 			int onlinePlayerCount,
