@@ -39,6 +39,19 @@ class LogTailBufferTest {
 		assertTrue(enabledAgain.takeBatch().isEmpty());
 	}
 
+	@Test void missingFileDuringDestinationChangeDoesNotRestoreHistory() throws IOException {
+		var old = LogTailBuffer.forDestination(null, "original");
+		var path = dir.resolve("delayed.log");
+		var next = LogTailBuffer.forDestination(old, "new");
+		next.read(path, true);
+		Files.writeString(path, "previous destination\n");
+		next.read(path, true);
+		assertTrue(next.takeBatch().isEmpty());
+		Files.writeString(path, "current\n", StandardOpenOption.APPEND);
+		next.read(path, true);
+		assertEquals(List.of("current"), next.takeBatch());
+	}
+
 	@Test void boundedBatchesAndSafeUnicodeTruncation() throws IOException {
 		var path = Files.writeString(dir.resolve("test.log"), "discard\n" + "x\n".repeat(1000));
 		var tail = LogTailBuffer.forDestination(null, "a");

@@ -53,7 +53,6 @@ public final class LogTailBuffer {
 			// The next file may already be larger than the old offset when rotation finishes.
 			fileKey = null;
 			offset = 0;
-			skipHistory = false;
 			return;
 		}
 		boolean replaced = fileKey != null && attributes.fileKey() != null && !fileKey.equals(attributes.fileKey());

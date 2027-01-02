@@ -28,10 +28,12 @@ public final class StandaloneConsoleForwarder {
 	}
 
 	public static synchronized void start() {
-		if (executor != null || !"standalone".equals(ModeManager.getMode())
-				|| !ConfigManager.getBoolean("console_forwarding.enable", false)) return;
+		if (executor != null || !"standalone".equals(ModeManager.getMode())) return;
 		String channel = ConfigManager.getString("console_forwarding.channel_for_standalone", "").trim();
-		if (channel.isBlank()) return;
+		if (!ConfigManager.getBoolean("console_forwarding.enable", false) || channel.isBlank()) {
+			buffer = LogTailBuffer.forDestination(buffer, channel).withoutHistory();
+			return;
+		}
 		if (!DiscordManager.sendStandaloneConsoleStatusMessage(true)) {
 			LOGGER.warn(I18nManager.getDmccTranslation("standalone_console.disabled", channel));
 			return;
